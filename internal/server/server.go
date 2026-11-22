@@ -1,0 +1,192 @@
+// Package server is a Redis-compatible TCP server.
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/example/minired/internal/aof"
+	"github.com/example/minired/internal/resp"
+	"github.com/example/minired/internal/store"
+)
+
+type Config struct {
+	Addr    string
+	AOFPath string // empty disables persistence
+	Fsync   string // always | everysec | no
+}
+
+type Server struct {
+	cfg   Config
+	db    *store.Store
+	aof   *aof.Log
+	hub   *hub
+	ln    net.Listener
+	start time.Time
+
+	mu    sync.Mutex
+	conns map[*conn]struct{}
+	wg    sync.WaitGroup
+
+	totalConns atomic.Int64
+	totalCmds  atomic.Int64
+}
+
+// New builds a server and, if configured, replays the append-only file.
+func New(cfg Config) (*Server, error) {
+	s := &Server{
+		cfg:   cfg,
+		db:    store.New(func() int64 { return time.Now().UnixMilli() }),
+		hub:   newHub(),
+		conns: map[*conn]struct{}{},
+		start: time.Now(),
+	}
+	if cfg.AOFPath != "" {
+		pol, err := aof.ParsePolicy(cfg.Fsync)
+		if err != nil {
+			return nil, err
+		}
+		// s.aof is still nil while replaying, so replayed commands are not logged again.
+		l, err := aof.Open(cfg.AOFPath, pol, s.replay)
+		if err != nil {
+			return nil, err
+		}
+		s.aof = l
+		slog.Info("AOF loaded", "path", cfg.AOFPath, "keys", s.db.Len(), "bytes", l.Size())
+	}
+	return s, nil
+}
+
+func (s *Server) replay(args []string) error {
+	cmd := commands[strings.ToUpper(args[0])]
+	if cmd == nil {
+		return fmt.Errorf("unknown command %q", args[0])
+	}
+	if r := s.run(cmd, args); r.Kind == resp.Error {
+		return fmt.Errorf("%s: %s", args[0], r.Str)
+	}
+	return nil
+}
+
+// run executes one command; the caller must hold the DB lock (or be single-threaded
+// replay). Successful write commands are appended to the AOF before the reply is released.
+func (s *Server) run(cmd *command, args []string) resp.Value {
+	reply, logs := cmd.fn(s, args)
+	if cmd.write && s.aof != nil && reply.Kind != resp.Error {
+		if logs == nil {
+			logs = [][]string{args}
+		}
+		for _, l := range logs {
+			if err := s.aof.Append(l); err != nil {
+				slog.Error("aof append failed", "err", err)
+				return resp.Err("MISCONF failed to persist write: " + err.Error())
+			}
+		}
+	}
+	return reply
+}
+
+// Listen binds the TCP socket (use ":0" for a random port, then read Addr()).
+func (s *Server) Listen() error {
+	ln, err := net.Listen("tcp", s.cfg.Addr)
+	if err != nil {
+		return err
+	}
+	s.ln = ln
+	return nil
+}
+
+func (s *Server) Addr() string { return s.ln.Addr().String() }
+
+// Serve accepts connections until ctx is cancelled, then shuts down gracefully:
+// stop accepting, let in-flight commands finish, flush the AOF.
+func (s *Server) Serve(ctx context.Context) error {
+	if s.ln == nil {
+		if err := s.Listen(); err != nil {
+			return err
+		}
+	}
+	sweepDone := make(chan struct{})
+	go func() { defer close(sweepDone); s.sweepLoop(ctx) }()
+
+	go func() {
+		<-ctx.Done()
+		s.ln.Close()
+		s.mu.Lock()
+		for c := range s.conns {
+			c.nc.SetReadDeadline(time.Now()) // unblock the read loop; current command still completes
+		}
+		s.mu.Unlock()
+	}()
+
+	var acceptErr error
+	for {
+		nc, err := s.ln.Accept()
+		if err != nil {
+			if ctx.Err() == nil && !errors.Is(err, net.ErrClosed) {
+				acceptErr = err
+			}
+			break
+		}
+		c := newConn(s, nc)
+		s.mu.Lock()
+		s.conns[c] = struct{}{}
+		s.mu.Unlock()
+		s.totalConns.Add(1)
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			c.serve()
+		}()
+	}
+
+	s.wg.Wait()
+	<-sweepDone
+	if s.aof != nil {
+		if err := s.aof.Close(); err != nil && acceptErr == nil {
+			acceptErr = err
+		}
+	}
+	return acceptErr
+}
+
+func (s *Server) forget(c *conn) {
+	s.mu.Lock()
+	delete(s.conns, c)
+	s.mu.Unlock()
+}
+
+func (s *Server) clients() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.conns)
+}
+
+// sweepLoop is active expiry: every 100ms delete a sample of expired keys, and
+// keep going while more than 25% of the sample was expired (Redis' heuristic).
+func (s *Server) sweepLoop(ctx context.Context) {
+	t := time.NewTicker(100 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			for round := 0; round < 16; round++ {
+				s.db.Lock()
+				checked, deleted := s.db.SweepExpired(20)
+				s.db.Unlock()
+				if checked == 0 || deleted*4 <= checked {
+					break
+				}
+			}
+		}
+	}
+}

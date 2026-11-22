@@ -1,0 +1,43 @@
+// minired: a Redis-compatible in-memory database server.
+//
+//	go run . -aof data.aof
+//	go run ./cmd/cli          (in another terminal)
+package main
+
+import (
+	"context"
+	"flag"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/example/minired/internal/server"
+)
+
+func main() {
+	addr := flag.String("addr", "127.0.0.1:6380", "listen address")
+	aofPath := flag.String("aof", "", "append-only file for persistence (empty = in-memory only)")
+	fsync := flag.String("fsync", "everysec", "AOF fsync policy: always | everysec | no")
+	flag.Parse()
+
+	srv, err := server.New(server.Config{Addr: *addr, AOFPath: *aofPath, Fsync: *fsync})
+	if err != nil {
+		slog.Error("startup failed", "err", err)
+		os.Exit(1)
+	}
+	if err := srv.Listen(); err != nil {
+		slog.Error("listen failed", "err", err)
+		os.Exit(1)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	slog.Info("minired listening", "addr", srv.Addr(), "aof", *aofPath, "fsync", *fsync)
+	if err := srv.Serve(ctx); err != nil {
+		slog.Error("server stopped with error", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("shut down cleanly")
+}
