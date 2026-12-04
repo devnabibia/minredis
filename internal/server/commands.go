@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/devnabibia/minredis/internal/resp"
 	"github.com/devnabibia/minredis/internal/rdb"
+	"github.com/devnabibia/minredis/internal/resp"
 	"github.com/devnabibia/minredis/internal/store"
 )
 
