@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/devnabibia/minredis/internal/aof"
-	"github.com/devnabibia/minredis/internal/resp"
 	"github.com/devnabibia/minredis/internal/rdb"
+	"github.com/devnabibia/minredis/internal/resp"
 	"github.com/devnabibia/minredis/internal/store"
 )
 
