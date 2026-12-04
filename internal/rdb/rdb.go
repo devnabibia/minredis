@@ -79,6 +79,13 @@ func Load(path string) ([]Record, error) {
 	if err := dec.Decode(&snap); err != nil {
 		return nil, fmt.Errorf("rdb: decode snapshot: %w", err)
 	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return nil, fmt.Errorf("rdb: snapshot contains multiple JSON values")
+		}
+		return nil, fmt.Errorf("rdb: invalid trailing data: %w", err)
+	}
 	if snap.Version != formatVersion {
 		return nil, fmt.Errorf("rdb: unsupported snapshot version %d", snap.Version)
 	}
