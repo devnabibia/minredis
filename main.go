@@ -12,7 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/example/minired/internal/server"
+	"github.com/devnabibia/minredis/internal/server"
 )
 
 func main() {
