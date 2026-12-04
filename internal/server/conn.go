@@ -2,7 +2,6 @@ package server
 
 import (
 	"bufio"
-	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -37,6 +36,7 @@ type conn struct {
 	queue         []queued
 	subs          map[string]struct{}
 	authenticated bool
+	username      string
 }
 
 func newConn(s *Server, nc net.Conn) *conn {
@@ -47,6 +47,7 @@ func newConn(s *Server, nc net.Conn) *conn {
 		w:             bufio.NewWriterSize(nc, 16<<10),
 		subs:          map[string]struct{}{},
 		authenticated: !s.authEnabled,
+		username:      "default",
 	}
 }
 
@@ -129,10 +130,17 @@ func (c *conn) handle(args []string) (quit bool) {
 		c.send(resp.Err("NOAUTH Authentication required."))
 		return false
 	}
+	if c.authenticated && s.authEnabled && name != "AUTH" && name != "QUIT" && name != "MULTI" && name != "EXEC" && name != "DISCARD" {
+		user, ok := s.users[c.username]
+		if !ok || !user.allows(name) {
+			c.fail(resp.Err("NOPERM this user has no permissions to run the '" + strings.ToLower(name) + "' command"))
+			return false
+		}
+	}
 
 	switch name {
 	case "AUTH":
-		if len(args) != 2 {
+		if len(args) != 2 && len(args) != 3 {
 			c.send(wrongArgs(name))
 			return false
 		}
@@ -140,11 +148,17 @@ func (c *conn) handle(args []string) (quit bool) {
 			c.send(resp.Err("ERR AUTH called without any password configured"))
 			return false
 		}
-		candidate := sha256.Sum256([]byte(args[1]))
-		if subtle.ConstantTimeCompare(candidate[:], s.passwordHash[:]) != 1 {
+		username, password := "default", args[1]
+		if len(args) == 3 {
+			username, password = args[1], args[2]
+		}
+		user, ok := s.users[username]
+		candidate := passwordDigest(password)
+		if !ok || subtle.ConstantTimeCompare(candidate[:], user.passwordHash[:]) != 1 {
 			c.send(resp.Err("WRONGPASS invalid username-password pair or user is disabled."))
 			return false
 		}
+		c.username = username
 		c.authenticated = true
 		c.send(resp.OK)
 		return false

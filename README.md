@@ -10,11 +10,11 @@ A lightweight Redis-compatible in-memory database server written in Go. It speak
 - Append-only-file (AOF) persistence, replay and rewrite
 - Versioned JSON RDB snapshots with atomic replacement and restore
 - Small interactive CLI
-- Optional shared-password authentication with constant-time hash comparison
+- Optional shared-password authentication and named ACL users with command allowlists
 - Optional TLS transport (TLS 1.2 minimum)
 - Graceful shutdown and bounded protocol input
 
-> **Security:** minredis supports optional shared-password AUTH, but per-user ACLs are not implemented. Passwords sent over plain TCP can be intercepted. Keep it on localhost or a trusted private network; use a private encrypted tunnel when connecting across networks. Do not expose it directly to the public internet.
+> **Security:** Passwords are stored as SHA-256 digests in memory after loading. Use TLS for network connections and keep the service on a trusted private network. ACLs currently provide named users and command allowlists; they do not provide key-pattern isolation or runtime ACL administration. Do not expose the service directly to the public internet.
 
 ## Requirements
 
@@ -58,8 +58,21 @@ redis-cli -h 127.0.0.1 -p 6380 PING
 | `-rdb` | disabled | Snapshot file loaded at startup and written by `SAVE` |
 | `-fsync` | `everysec` | AOF durability: `always`, `everysec`, or `no` |
 | `-tls-cert` / `-tls-key` | disabled | PEM certificate chain and matching private key |
+| `-aclfile` | disabled | JSON file defining named users and command allowlists |
 
-Set `MINREDIS_PASSWORD` on the server to require `AUTH`. Set the same variable on the bundled CLI, or pass `-password` (avoid command-line passwords on shared machines). Without this variable, authentication is disabled for local development.
+Set `MINREDIS_PASSWORD` on the server to require shared-password `AUTH`. For named users, provide `-aclfile users.json` with this structure:
+
+```json
+{
+  "users": {
+    "reader": { "password": "replace-this", "commands": ["GET", "MGET", "PING"] },
+    "app": { "password": "another-secret", "commands": ["GET", "SET", "DEL", "PING"] },
+    "admin": { "password": "admin-secret", "commands": ["*"] }
+  }
+}
+```
+
+Connect with `go run ./cmd/cli -user reader -password replace-this`. The CLI also reads `MINREDIS_PASSWORD` for the default user. A user with `"*"` may run every command. ACL users are loaded at startup; restart the server after changing the file. The legacy shared password remains supported as the `default` user. Without either authentication option, authentication is disabled for local development.
 
 With `-rdb dump.rdb`, minredis loads the last snapshot at startup; the `SAVE` command writes a consistent point-in-time snapshot through a temporary file and atomic rename. Expiration timestamps are preserved. AOF replay runs after snapshot loading, so the AOF can continue to record writes between snapshots. With AOF enabled, successful writes are replayed at startup. The server truncates an incomplete final command after a crash. `everysec` is the default balance between throughput and durability; `always` is slower but syncs before acknowledging each write.
 
@@ -72,7 +85,7 @@ docker build -t minredis .
 docker run --rm --name minredis -p 6380:6380 minredis
 ```
 
-The container listens on `0.0.0.0:6380` so Docker port forwarding works. Add a persistent volume and an AOF path if you need data to survive container replacement. Authentication is enabled by setting `MINREDIS_PASSWORD` in the container environment. Enable TLS with `-tls-cert` and `-tls-key`; clients must trust the certificate. Keep the server on a trusted network even with TLS until per-user ACLs and additional hardening are available.
+The container listens on `0.0.0.0:6380` so Docker port forwarding works. Add a persistent volume and an AOF path if you need data to survive container replacement. Authentication is enabled by setting `MINREDIS_PASSWORD` in the container environment. Enable TLS with `-tls-cert` and `-tls-key`; clients must trust the certificate. Keep the server on a trusted network even with TLS; ACLs do not yet isolate key namespaces.
 
 ## Supported commands
 
@@ -114,11 +127,11 @@ internal/server         TCP connections, commands, Pub/Sub and lifecycle
 
 ## Current limitations
 
-This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite and `SAVE` are synchronous; and features such as `WATCH`, Lua, sorted sets, streams, replication, replication and per-user ACLs are not implemented.
+This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite and `SAVE` are synchronous; and features such as `WATCH`, Lua, sorted sets, streams, replication, key-pattern ACLs and runtime ACL administration are not implemented.
 
 ## Roadmap
 
 - Add `SCAN` and keyspace iteration
-- Add per-user ACLs and additional network hardening before considering untrusted network access
+- Add key-pattern ACLs and runtime ACL administration
 - Add background snapshots and replication
 - Benchmark and evaluate sharded locking

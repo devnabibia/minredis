@@ -20,6 +20,7 @@ import (
 func main() {
 	addr := flag.String("addr", "127.0.0.1:6380", "server address")
 	password := flag.String("password", os.Getenv("MINREDIS_PASSWORD"), "server password (or set MINREDIS_PASSWORD)")
+	username := flag.String("user", "default", "ACL username")
 	useTLS := flag.Bool("tls", false, "use TLS (server certificate must be trusted)")
 	flag.Parse()
 
@@ -37,7 +38,7 @@ func main() {
 	defer nc.Close()
 	r := resp.NewReader(nc)
 	if *password != "" {
-		if _, err := nc.Write(resp.EncodeCommand([]string{"AUTH", *password})); err != nil {
+		if _, err := nc.Write(resp.EncodeCommand([]string{"AUTH", *username, *password})); err != nil {
 			fmt.Fprintln(os.Stderr, "authentication write failed:", err)
 			os.Exit(1)
 		}
