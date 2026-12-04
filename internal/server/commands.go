@@ -46,7 +46,7 @@ func init() {
 		{"INCRBY", 3, true, cmdIncrBy}, {"DECRBY", 3, true, cmdDecrBy},
 		{"APPEND", 3, true, cmdAppend}, {"STRLEN", 2, false, cmdStrlen},
 		{"MGET", -2, false, cmdMGet}, {"MSET", -3, true, cmdMSet},
-		{"KEYS", 2, false, cmdKeys}, {"TYPE", 2, false, cmdType},
+		{"KEYS", 2, false, cmdKeys}, {"SCAN", -2, false, cmdScan}, {"TYPE", 2, false, cmdType},
 		{"DBSIZE", 1, false, cmdDBSize}, {"FLUSHALL", -1, true, cmdFlushAll},
 		{"LPUSH", -3, true, cmdLPush}, {"RPUSH", -3, true, cmdRPush},
 		{"LPOP", 2, true, cmdLPop}, {"RPOP", 2, true, cmdRPop},
@@ -99,6 +99,53 @@ func cmdKeys(s *Server, a []string) (resp.Value, [][]string) {
 	keys := s.db.Keys(a[1])
 	sort.Strings(keys)
 	return resp.Strings(keys), nil
+}
+
+// SCAN returns a page of keys using an integer offset cursor. The key list is
+// sorted for deterministic paging; concurrent writes may shift offsets between calls.
+func cmdScan(s *Server, a []string) (resp.Value, [][]string) {
+	cursor, err := strconv.ParseUint(a[1], 10, 64)
+	if err != nil {
+		return resp.Err("ERR invalid cursor"), nil
+	}
+	pattern, count := "*", 10
+	for i := 2; i < len(a); i++ {
+		switch strings.ToUpper(a[i]) {
+		case "MATCH":
+			if i+1 >= len(a) {
+				return errSyntax, nil
+			}
+			pattern = a[i+1]
+			i++
+		case "COUNT":
+			if i+1 >= len(a) {
+				return errSyntax, nil
+			}
+			n, parseErr := strconv.Atoi(a[i+1])
+			if parseErr != nil || n < 1 {
+				return resp.Err("ERR COUNT must be a positive integer"), nil
+			}
+			count = n
+			i++
+		default:
+			return errSyntax, nil
+		}
+	}
+	keys := s.db.Keys(pattern)
+	sort.Strings(keys)
+	if cursor >= uint64(len(keys)) {
+		return resp.Arr(bulk("0"), resp.Arr()), nil
+	}
+	start := int(cursor)
+	end := len(keys)
+	if count < len(keys)-start {
+		end = start + count
+	}
+	next := "0"
+	if end < len(keys) {
+		next = strconv.Itoa(end)
+	}
+	return resp.Arr(bulk(next), resp.Strings(keys[start:end])), nil
 }
 
 func cmdType(s *Server, a []string) (resp.Value, [][]string) {
