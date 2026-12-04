@@ -9,7 +9,9 @@ A lightweight Redis-compatible in-memory database server written in Go. It speak
 - Pub/Sub
 - Append-only-file (AOF) persistence, replay and rewrite
 - Small interactive CLI
-- Optional shared-password authentication with constant-time hash comparison\n- Optional TLS transport (TLS 1.2 minimum)\n- Graceful shutdown and bounded protocol input
+- Optional shared-password authentication with constant-time hash comparison
+- Optional TLS transport (TLS 1.2 minimum)
+- Graceful shutdown and bounded protocol input
 
 > **Security:** minredis supports optional shared-password AUTH, but per-user ACLs are not implemented. Passwords sent over plain TCP can be intercepted. Keep it on localhost or a trusted private network; use a private encrypted tunnel when connecting across networks. Do not expose it directly to the public internet.
 
@@ -52,7 +54,10 @@ redis-cli -h 127.0.0.1 -p 6380 PING
 |---|---|---|
 | `-addr` | `127.0.0.1:6380` | TCP listen address |
 | `-aof` | disabled | Append-only persistence file |
-| `-fsync` | `everysec` | AOF durability: `always`, `everysec`, or `no` |\n| `-tls-cert` / `-tls-key` | disabled | PEM certificate chain and matching private key |\n\nSet `MINREDIS_PASSWORD` on the server to require `AUTH`. Set the same variable on the bundled CLI, or pass `-password` (avoid command-line passwords on shared machines). Without this variable, authentication is disabled for local development.
+| `-fsync` | `everysec` | AOF durability: `always`, `everysec`, or `no` |
+| `-tls-cert` / `-tls-key` | disabled | PEM certificate chain and matching private key |
+
+Set `MINREDIS_PASSWORD` on the server to require `AUTH`. Set the same variable on the bundled CLI, or pass `-password` (avoid command-line passwords on shared machines). Without this variable, authentication is disabled for local development.
 
 With AOF enabled, successful writes are replayed at startup. The server truncates an incomplete final command after a crash. `everysec` is the default balance between throughput and durability; `always` is slower but syncs before acknowledging each write.
 
