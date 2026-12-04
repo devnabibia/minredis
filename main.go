@@ -19,10 +19,12 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:6380", "listen address")
 	aofPath := flag.String("aof", "", "append-only file for persistence (empty = in-memory only)")
 	fsync := flag.String("fsync", "everysec", "AOF fsync policy: always | everysec | no")
+	tlsCert := flag.String("tls-cert", "", "TLS certificate PEM file")
+	tlsKey := flag.String("tls-key", "", "TLS private key PEM file")
 	password := os.Getenv("MINREDIS_PASSWORD")
 	flag.Parse()
 
-	srv, err := server.New(server.Config{Addr: *addr, AOFPath: *aofPath, Fsync: *fsync, Password: password})
+	srv, err := server.New(server.Config{Addr: *addr, AOFPath: *aofPath, Fsync: *fsync, Password: password, TLSCertFile: *tlsCert, TLSKeyFile: *tlsKey})
 	if err != nil {
 		slog.Error("startup failed", "err", err)
 		os.Exit(1)

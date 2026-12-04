@@ -6,6 +6,7 @@ package main
 
 import (
 	"bufio"
+	"crypto/tls"
 	"flag"
 	"fmt"
 	"net"
@@ -19,9 +20,16 @@ import (
 func main() {
 	addr := flag.String("addr", "127.0.0.1:6380", "server address")
 	password := flag.String("password", os.Getenv("MINREDIS_PASSWORD"), "server password (or set MINREDIS_PASSWORD)")
+	useTLS := flag.Bool("tls", false, "use TLS (server certificate must be trusted)")
 	flag.Parse()
 
-	nc, err := net.Dial("tcp", *addr)
+	var nc net.Conn
+	var err error
+	if *useTLS {
+		nc, err = tls.Dial("tcp", *addr, &tls.Config{MinVersion: tls.VersionTLS12})
+	} else {
+		nc, err = net.Dial("tcp", *addr)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cannot connect:", err)
 		os.Exit(1)

@@ -4,6 +4,7 @@ package server
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,10 +20,12 @@ import (
 )
 
 type Config struct {
-	Addr     string
-	Password string // optional shared password; prefer MINREDIS_PASSWORD environment variable
-	AOFPath  string // empty disables persistence
-	Fsync    string // always | everysec | no
+	Addr        string
+	Password    string // optional shared password; prefer MINREDIS_PASSWORD environment variable
+	AOFPath     string // empty disables persistence
+	Fsync       string // always | everysec | no
+	TLSCertFile string // optional PEM certificate chain
+	TLSKeyFile  string // optional PEM private key
 }
 
 type Server struct {
@@ -45,6 +48,9 @@ type Server struct {
 
 // New builds a server and, if configured, replays the append-only file.
 func New(cfg Config) (*Server, error) {
+	if (cfg.TLSCertFile == "") != (cfg.TLSKeyFile == "") {
+		return nil, fmt.Errorf("both TLS certificate and key files must be configured")
+	}
 	passwordHash := sha256.Sum256([]byte(cfg.Password))
 	authEnabled := cfg.Password != ""
 	cfg.Password = "" // do not retain the plaintext password in server configuration
@@ -104,7 +110,20 @@ func (s *Server) run(cmd *command, args []string) resp.Value {
 
 // Listen binds the TCP socket (use ":0" for a random port, then read Addr()).
 func (s *Server) Listen() error {
-	ln, err := net.Listen("tcp", s.cfg.Addr)
+	var ln net.Listener
+	var err error
+	if s.cfg.TLSCertFile != "" {
+		cert, certErr := tls.LoadX509KeyPair(s.cfg.TLSCertFile, s.cfg.TLSKeyFile)
+		if certErr != nil {
+			return fmt.Errorf("load TLS certificate: %w", certErr)
+		}
+		ln, err = tls.Listen("tcp", s.cfg.Addr, &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			MinVersion:   tls.VersionTLS12,
+		})
+	} else {
+		ln, err = net.Listen("tcp", s.cfg.Addr)
+	}
 	if err != nil {
 		return err
 	}
