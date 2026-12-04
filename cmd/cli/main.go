@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/example/minired/internal/resp"
+	"github.com/devnabibia/minredis/internal/resp"
 )
 
 func main() {
