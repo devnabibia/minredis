@@ -137,9 +137,9 @@ func cmdScan(s *Server, a []string) (resp.Value, [][]string) {
 		return resp.Arr(bulk("0"), resp.Arr()), nil
 	}
 	start := int(cursor)
-	end := start + count
-	if end > len(keys) {
-		end = len(keys)
+	end := len(keys)
+	if count < len(keys)-start {
+		end = start + count
 	}
 	next := "0"
 	if end < len(keys) {
