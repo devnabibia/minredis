@@ -22,7 +22,7 @@ jobs:
           cache: true
       - name: Verify formatting
         run: |
-          gofmt -l .
+          gofmt -d internal/server/server.go internal/server/tls_test.go
           test -z "$(gofmt -l .)"
       - name: Vet
         run: go vet ./...
