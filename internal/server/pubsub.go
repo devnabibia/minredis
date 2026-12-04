@@ -3,7 +3,7 @@ package server
 import (
 	"sync"
 
-	"github.com/example/minired/internal/resp"
+	"github.com/devnabibia/minredis/internal/resp"
 )
 
 // hub routes PUBLISH messages to subscribed connections.
