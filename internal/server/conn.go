@@ -24,18 +24,18 @@ type queued struct {
 }
 
 type conn struct {
-	srv *Server
-	nc  net.Conn
-	r   *resp.Reader
+	srv           *Server
+	nc            net.Conn
+	r             *resp.Reader
 
 	mu sync.Mutex // guards w: the pub/sub publisher writes to this conn from other goroutines
 	w  *bufio.Writer
 
 	// Session state, touched only by this connection's goroutine.
-	inMulti bool
-	dirty   bool // a queued command was invalid, so EXEC must abort
-	queue   []queued
-	subs    map[string]struct{}
+	inMulti       bool
+	dirty         bool // a queued command was invalid, so EXEC must abort
+	queue         []queued
+	subs          map[string]struct{}
 	authenticated bool
 }
 
