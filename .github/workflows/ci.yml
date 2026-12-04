@@ -22,7 +22,6 @@ jobs:
           cache: true
       - name: Verify formatting
         run: |
-          gofmt -d .
           gofmt -l .
           test -z "$(gofmt -l .)"
       - name: Vet
