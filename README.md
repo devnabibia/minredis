@@ -54,7 +54,8 @@ redis-cli -h 127.0.0.1 -p 6380 PING
 | Flag | Default | Description |
 |---|---|---|
 | `-addr` | `127.0.0.1:6380` | TCP listen address |
-| `-aof` | disabled | Append-only persistence file |\n| `-rdb` | disabled | Snapshot file loaded at startup and written by `SAVE` |
+| `-aof` | disabled | Append-only persistence file |
+| `-rdb` | disabled | Snapshot file loaded at startup and written by `SAVE` |
 | `-fsync` | `everysec` | AOF durability: `always`, `everysec`, or `no` |
 | `-tls-cert` / `-tls-key` | disabled | PEM certificate chain and matching private key |
 
