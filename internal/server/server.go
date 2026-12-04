@@ -20,9 +20,9 @@ import (
 )
 
 type Config struct {
-	Addr     string
-	Password string // optional shared password; prefer MINREDIS_PASSWORD environment variable
-	AOFPath  string // empty disables persistence
+	Addr        string
+	Password    string // optional shared password; prefer MINREDIS_PASSWORD environment variable
+	AOFPath     string // empty disables persistence
 	Fsync       string // always | everysec | no
 	TLSCertFile string // optional PEM certificate chain
 	TLSKeyFile  string // optional PEM private key
