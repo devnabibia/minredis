@@ -4,8 +4,8 @@ package server
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -79,21 +79,33 @@ func New(cfg Config) (*Server, error) {
 	}
 	if cfg.ACLFile != "" {
 		data, err := os.ReadFile(cfg.ACLFile)
-		if err != nil { return nil, fmt.Errorf("read ACL file: %w", err) }
+		if err != nil {
+			return nil, fmt.Errorf("read ACL file: %w", err)
+		}
 		var file aclFile
-		if err := json.Unmarshal(data, &file); err != nil { return nil, fmt.Errorf("parse ACL file: %w", err) }
+		if err := json.Unmarshal(data, &file); err != nil {
+			return nil, fmt.Errorf("parse ACL file: %w", err)
+		}
 		for name, definition := range file.Users {
-			if name == "" || definition.Password == "" || len(definition.Commands) == 0 { return nil, fmt.Errorf("ACL user %q must have a password and at least one command permission", name) }
+			if name == "" || definition.Password == "" || len(definition.Commands) == 0 {
+				return nil, fmt.Errorf("ACL user %q must have a password and at least one command permission", name)
+			}
 			user := aclUser{passwordHash: sha256.Sum256([]byte(definition.Password)), commands: map[string]struct{}{}}
 			for _, command := range definition.Commands {
 				command = strings.ToUpper(strings.TrimSpace(command))
-				if command == "*" { user.allCommands = true }
-				if command != "" { user.commands[command] = struct{}{} }
+				if command == "*" {
+					user.allCommands = true
+				}
+				if command != "" {
+					user.commands[command] = struct{}{}
+				}
 			}
 			users[name] = user
 		}
 	}
-	if authEnabled && len(users) == 0 { return nil, fmt.Errorf("authentication is enabled but no ACL users are configured") }
+	if authEnabled && len(users) == 0 {
+		return nil, fmt.Errorf("authentication is enabled but no ACL users are configured")
+	}
 	cfg.Password = "" // do not retain the plaintext password in server configuration
 	s := &Server{
 		cfg:          cfg,
