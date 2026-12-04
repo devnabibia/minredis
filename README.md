@@ -60,7 +60,19 @@ redis-cli -h 127.0.0.1 -p 6380 PING
 | `-tls-cert` / `-tls-key` | disabled | PEM certificate chain and matching private key |
 | `-aclfile` | disabled | JSON file defining named users and command allowlists |
 
-Set `MINREDIS_PASSWORD` on the server to require shared-password `AUTH`. For named users, provide `-aclfile users.json` with this structure:\n\n```json\n{\n  "users": {\n    "reader": { "password": "replace-this", "commands": ["GET", "MGET", "PING"] },\n    "app": { "password": "another-secret", "commands": ["GET", "SET", "DEL", "PING"] },\n    "admin": { "password": "admin-secret", "commands": ["*"] }\n  }\n}\n```\n\nConnect with `go run ./cmd/cli -user reader -password replace-this`. The CLI also reads `MINREDIS_PASSWORD` for the default user. A user with `"*"` may run every command. ACL users are loaded at startup; restart the server after changing the file. The legacy shared password remains supported as the `default` user. Without either authentication option, authentication is disabled for local development.
+Set `MINREDIS_PASSWORD` on the server to require shared-password `AUTH`. For named users, provide `-aclfile users.json` with this structure:
+
+```json
+{
+  "users": {
+    "reader": { "password": "replace-this", "commands": ["GET", "MGET", "PING"] },
+    "app": { "password": "another-secret", "commands": ["GET", "SET", "DEL", "PING"] },
+    "admin": { "password": "admin-secret", "commands": ["*"] }
+  }
+}
+```
+
+Connect with `go run ./cmd/cli -user reader -password replace-this`. The CLI also reads `MINREDIS_PASSWORD` for the default user. A user with `"*"` may run every command. ACL users are loaded at startup; restart the server after changing the file. The legacy shared password remains supported as the `default` user. Without either authentication option, authentication is disabled for local development.
 
 With `-rdb dump.rdb`, minredis loads the last snapshot at startup; the `SAVE` command writes a consistent point-in-time snapshot through a temporary file and atomic rename. Expiration timestamps are preserved. AOF replay runs after snapshot loading, so the AOF can continue to record writes between snapshots. With AOF enabled, successful writes are replayed at startup. The server truncates an incomplete final command after a crash. `everysec` is the default balance between throughput and durability; `always` is slower but syncs before acknowledging each write.
 
