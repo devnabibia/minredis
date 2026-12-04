@@ -24,9 +24,9 @@ type queued struct {
 }
 
 type conn struct {
-	srv           *Server
-	nc            net.Conn
-	r             *resp.Reader
+	srv *Server
+	nc  net.Conn
+	r   *resp.Reader
 
 	mu sync.Mutex // guards w: the pub/sub publisher writes to this conn from other goroutines
 	w  *bufio.Writer
@@ -41,11 +41,11 @@ type conn struct {
 
 func newConn(s *Server, nc net.Conn) *conn {
 	return &conn{
-		srv:  s,
-		nc:   nc,
-		r:    resp.NewReader(nc),
-		w:    bufio.NewWriterSize(nc, 16<<10),
-		subs: map[string]struct{}{},
+		srv:           s,
+		nc:            nc,
+		r:             resp.NewReader(nc),
+		w:             bufio.NewWriterSize(nc, 16<<10),
+		subs:          map[string]struct{}{},
 		authenticated: !s.authEnabled,
 	}
 }
