@@ -1,56 +1,78 @@
-# minired
+# minredis
 
-A Redis-compatible in-memory database server written from scratch in Go.
-**Standard library only: no dependencies, no Docker, no database to install.**
+A lightweight Redis-compatible in-memory database server written in Go. It speaks **RESP2**, so standard Redis clients and `redis-cli` can connect without a custom protocol adapter.
 
-It speaks the real Redis protocol (RESP2), so the official `redis-cli` and client libraries can
-talk to it, and it comes with its own small CLI so you do not need Redis installed.
+- Standard library only; no third-party Go dependencies
+- Strings, lists, hashes and sets
+- Key expiration with lazy and active cleanup
+- Atomic `MULTI` / `EXEC` transactions
+- Pub/Sub
+- Append-only-file (AOF) persistence, replay and rewrite
+- Small interactive CLI
+- Graceful shutdown and bounded protocol input
 
-## Run it (Windows PowerShell, macOS, Linux)
+> **Security:** minredis currently has no AUTH or TLS support. Keep it bound to localhost or a trusted private network. Do not expose it directly to the public internet.
 
-Open two terminals in this folder.
+## Requirements
 
-```powershell
-# terminal 1: the server (add -aof data.aof to persist to disk)
-go run . -aof data.aof
+- Go 1.22 or newer
+- Optional: the official `redis-cli` for interoperability checks
 
-# terminal 2: the client
-go run ./cmd/cli
+## Run locally
+
+Start the server:
+
+```sh
+go run . -addr 127.0.0.1:6380 -aof data.aof -fsync everysec
 ```
 
-Then try:
+In another terminal, start the bundled client:
 
-```
-127.0.0.1:6380> SET name alice
-OK
-127.0.0.1:6380> GET name
-"alice"
-127.0.0.1:6380> SET session abc EX 30
-127.0.0.1:6380> TTL session
-(integer) 30
-127.0.0.1:6380> RPUSH queue job1 job2 job3
-127.0.0.1:6380> LRANGE queue 0 -1
-127.0.0.1:6380> HSET user:1 name Bob age 30
-127.0.0.1:6380> MULTI
-127.0.0.1:6380> INCR visits
-127.0.0.1:6380> INCR visits
-127.0.0.1:6380> EXEC
+```sh
+go run ./cmd/cli -addr 127.0.0.1:6380
 ```
 
-Pub/sub: run `go run ./cmd/cli SUBSCRIBE news` in one terminal, then in another
-`go run ./cmd/cli PUBLISH news "hello"`.
+Or run a single command:
 
-Stop the server with Ctrl+C: it shuts down gracefully and flushes the log.
-Restart it with the same `-aof` file and your data is back.
+```sh
+go run ./cmd/cli -addr 127.0.0.1:6380 PING
+go run ./cmd/cli -addr 127.0.0.1:6380 SET greeting "hello world"
+go run ./cmd/cli -addr 127.0.0.1:6380 GET greeting
+```
 
-Flags: `-addr 127.0.0.1:6380` · `-aof <file>` · `-fsync always|everysec|no`
+If you have Redis tools installed:
+
+```sh
+redis-cli -h 127.0.0.1 -p 6380 PING
+```
+
+### Configuration
+
+| Flag | Default | Description |
+|---|---|---|
+| `-addr` | `127.0.0.1:6380` | TCP listen address |
+| `-aof` | disabled | Append-only persistence file |
+| `-fsync` | `everysec` | AOF durability: `always`, `everysec`, or `no` |
+
+With AOF enabled, successful writes are replayed at startup. The server truncates an incomplete final command after a crash. `everysec` is the default balance between throughput and durability; `always` is slower but syncs before acknowledging each write.
+
+## Docker
+
+Build and run:
+
+```sh
+docker build -t minredis .
+docker run --rm --name minredis -p 6380:6380 minredis
+```
+
+The container listens on `0.0.0.0:6380` so Docker port forwarding works. Add a persistent volume and an AOF path if you need data to survive container replacement. Because authentication and TLS are not implemented, publish the port only on a trusted host/network.
 
 ## Supported commands
 
 | Group | Commands |
 |---|---|
-| Strings | `SET` (`EX` `PX` `NX` `XX` `KEEPTTL`), `GET`, `MSET`, `MGET`, `APPEND`, `STRLEN`, `INCR`, `DECR`, `INCRBY`, `DECRBY` |
-| Keys | `DEL`, `EXISTS`, `KEYS` (glob), `TYPE`, `DBSIZE`, `FLUSHALL` |
+| Strings | `SET` (`EX`, `PX`, `NX`, `XX`, `KEEPTTL`), `GET`, `MSET`, `MGET`, `APPEND`, `STRLEN`, `INCR`, `DECR`, `INCRBY`, `DECRBY` |
+| Keys | `DEL`, `EXISTS`, `KEYS`, `TYPE`, `DBSIZE`, `FLUSHALL` |
 | Expiry | `EXPIRE`, `PEXPIRE`, `PEXPIREAT`, `TTL`, `PTTL`, `PERSIST` |
 | Lists | `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LRANGE`, `LLEN` |
 | Hashes | `HSET`, `HGET`, `HDEL`, `HGETALL`, `HLEN` |
@@ -59,59 +81,37 @@ Flags: `-addr 127.0.0.1:6380` · `-aof <file>` · `-fsync always|everysec|no`
 | Pub/Sub | `SUBSCRIBE`, `UNSUBSCRIBE`, `PUBLISH` |
 | Server | `PING`, `ECHO`, `INFO`, `BGREWRITEAOF`, `COMMAND`, `QUIT` |
 
-## What makes it advanced (and where to read it)
+## Development
 
-| Concept | How it works | Code |
-|---|---|---|
-| **RESP parser** | Streaming, binary-safe, accepts inline (telnet) commands, enforces size limits, tracks byte offsets | `internal/resp` |
-| **Pipelining** | Replies to pipelined commands are batched into one write by flushing only when the read buffer is empty | `conn.flushIfIdle` |
-| **Expiry** | *Lazy* (checked on access) plus *active* (a background sweeper samples keys that have TTLs and repeats while >25% are expired, Redis' heuristic) | `store.SweepExpired`, `Server.sweepLoop` |
-| **Atomic transactions** | `EXEC` runs every queued command under a single lock hold, so no client can interleave. A bad command while queuing aborts with `EXECABORT`; runtime errors do not roll back (Redis semantics) | `conn.exec` |
-| **Append-only persistence** | Every successful write is logged in RESP form and replayed on boot. Relative TTLs are logged as absolute `PEXPIREAT` so replay does not restart the clock | `internal/aof`, `Server.run` |
-| **Crash safety** | A torn final command (crash mid-write) is detected via byte offsets and truncated on startup | `aof.replay` |
-| **fsync policies** | `always` (durable before the reply), `everysec` (default), `no` | `aof.Log.Append` |
-| **Log compaction** | `BGREWRITEAOF` writes a minimal log from the live dataset, then atomically swaps it in (closing the old handle first so it also works on Windows) | `aof.Log.Rewrite` |
-| **Pub/Sub** | Hub of channel to subscribers; a slow subscriber hits a write deadline and is dropped instead of stalling publishers | `pubsub.go` |
-| **Graceful shutdown** | Stop accepting, let in-flight commands finish, sync and close the log | `Server.Serve` |
-| **Empty collections vanish** | Popping the last list element (etc.) deletes the key, like Redis | `commands.go` |
+Format and validate:
 
-## Tests
-
-```powershell
-go test ./...            # unit + integration tests
-go test -race ./...      # with the race detector (needs a C compiler on Windows)
-go test -bench . ./internal/server
+```sh
+gofmt -w .
+go vet ./...
+go test ./...
+go test -race ./...
 ```
 
-The suite starts real servers on random ports and covers: protocol edge cases, every data type,
-error replies, **expiry with a fake clock**, transactions (including a test that proves `EXEC`
-is atomic under contention), pub/sub, 2000-command pipelining, 4000 concurrent `INCR`s landing exactly,
-**AOF replay, rewrite, and recovery from a torn tail**, and graceful shutdown.
+The tests exercise RESP parsing, command behavior, expiry, transaction atomicity, concurrent clients, Pub/Sub, AOF replay/rewrite/recovery and graceful shutdown.
 
-## Design notes and known limits
-
-- **One global lock.** Simple and obviously correct (it is what makes `EXEC` atomic), but it limits
-  scaling across cores. A natural next step is sharding the keyspace and locking only the shards a
-  transaction touches.
-- **`BGREWRITEAOF` blocks** while it runs; real Redis forks a child process.
-- `KEYS` is O(N). Real Redis offers `SCAN` for this.
-- Not implemented: `WATCH`, Lua scripting, sorted sets, streams, replication, `AUTH`/TLS, RDB snapshots.
-- Active expiry deletions are not logged; replay recomputes them from the absolute `PEXPIREAT` times.
-
-## Layout
+## Architecture
 
 ```
-main.go                 server entry point (go run .)
-cmd/cli                 interactive client
-internal/resp           protocol reader/writer
-internal/store          keyspace, types, expiry, glob matching
-internal/aof            append-only file: replay, fsync, rewrite
-internal/server         connections, command table, pub/sub, shutdown
+main.go                 server entry point
+cmd/cli                 bundled interactive client
+internal/resp           RESP2 parser and encoder
+internal/store          typed keyspace and expiry
+internal/aof            append-only persistence
+internal/server         TCP connections, commands, Pub/Sub and lifecycle
 ```
 
-## Ideas to extend it
+## Current limitations
 
-1. Shard the keyspace and make `EXEC` lock only the shards involved.
-2. Add `SCAN`, sorted sets (skip list), and `WATCH` (optimistic locking via per-key versions).
-3. Add replication: a follower connects, receives a snapshot, then streams the write log.
-4. Add an RDB-style binary snapshot for faster restarts than replaying the AOF.
+This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite is synchronous; and features such as `SCAN`, `WATCH`, Lua, sorted sets, streams, replication, RDB snapshots, AUTH and TLS are not implemented.
+
+## Roadmap
+
+- Add `SCAN` and keyspace iteration
+- Add authentication and TLS before considering untrusted network access
+- Add snapshot-based persistence and replication
+- Benchmark and evaluate sharded locking
