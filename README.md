@@ -8,6 +8,7 @@ A lightweight Redis-compatible in-memory database server written in Go. It speak
 - Atomic `MULTI` / `EXEC` transactions
 - Pub/Sub
 - Append-only-file (AOF) persistence, replay and rewrite
+- Versioned JSON RDB snapshots with atomic replacement and restore
 - Small interactive CLI
 - Optional shared-password authentication with constant-time hash comparison
 - Optional TLS transport (TLS 1.2 minimum)
@@ -25,7 +26,7 @@ A lightweight Redis-compatible in-memory database server written in Go. It speak
 Start the server:
 
 ```sh
-MINREDIS_PASSWORD="change-this-to-a-long-random-secret" go run . -addr 127.0.0.1:6380 -tls-cert server.crt -tls-key server.key -aof data.aof -fsync everysec
+MINREDIS_PASSWORD="change-this-to-a-long-random-secret" go run . -addr 127.0.0.1:6380 -tls-cert server.crt -tls-key server.key -aof data.aof -rdb dump.rdb -fsync everysec
 ```
 
 In another terminal, start the bundled client:
@@ -53,13 +54,13 @@ redis-cli -h 127.0.0.1 -p 6380 PING
 | Flag | Default | Description |
 |---|---|---|
 | `-addr` | `127.0.0.1:6380` | TCP listen address |
-| `-aof` | disabled | Append-only persistence file |
+| `-aof` | disabled | Append-only persistence file |\n| `-rdb` | disabled | Snapshot file loaded at startup and written by `SAVE` |
 | `-fsync` | `everysec` | AOF durability: `always`, `everysec`, or `no` |
 | `-tls-cert` / `-tls-key` | disabled | PEM certificate chain and matching private key |
 
 Set `MINREDIS_PASSWORD` on the server to require `AUTH`. Set the same variable on the bundled CLI, or pass `-password` (avoid command-line passwords on shared machines). Without this variable, authentication is disabled for local development.
 
-With AOF enabled, successful writes are replayed at startup. The server truncates an incomplete final command after a crash. `everysec` is the default balance between throughput and durability; `always` is slower but syncs before acknowledging each write.
+With `-rdb dump.rdb`, minredis loads the last snapshot at startup; the `SAVE` command writes a consistent point-in-time snapshot through a temporary file and atomic rename. Expiration timestamps are preserved. AOF replay runs after snapshot loading, so the AOF can continue to record writes between snapshots. With AOF enabled, successful writes are replayed at startup. The server truncates an incomplete final command after a crash. `everysec` is the default balance between throughput and durability; `always` is slower but syncs before acknowledging each write.
 
 ## Docker
 
@@ -84,7 +85,7 @@ The container listens on `0.0.0.0:6380` so Docker port forwarding works. Add a p
 | Sets | `SADD`, `SREM`, `SMEMBERS`, `SISMEMBER`, `SCARD` |
 | Transactions | `MULTI`, `EXEC`, `DISCARD` |
 | Pub/Sub | `SUBSCRIBE`, `UNSUBSCRIBE`, `PUBLISH` |
-| Server | `PING`, `ECHO`, `INFO`, `BGREWRITEAOF`, `COMMAND`, `QUIT` |
+| Server | `PING`, `ECHO`, `INFO`, `SAVE`, `BGREWRITEAOF`, `COMMAND`, `QUIT` |
 
 ## Development
 
@@ -112,11 +113,11 @@ internal/server         TCP connections, commands, Pub/Sub and lifecycle
 
 ## Current limitations
 
-This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite is synchronous; and features such as `WATCH`, Lua, sorted sets, streams, replication, RDB snapshots and per-user ACLs are not implemented.
+This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite and `SAVE` are synchronous; and features such as `WATCH`, Lua, sorted sets, streams, replication, replication and per-user ACLs are not implemented.
 
 ## Roadmap
 
 - Add `SCAN` and keyspace iteration
 - Add per-user ACLs and additional network hardening before considering untrusted network access
-- Add snapshot-based persistence and replication
+- Add background snapshots and replication
 - Benchmark and evaluate sharded locking
