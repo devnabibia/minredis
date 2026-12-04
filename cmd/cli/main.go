@@ -18,6 +18,7 @@ import (
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:6380", "server address")
+	password := flag.String("password", os.Getenv("MINREDIS_PASSWORD"), "server password (or set MINREDIS_PASSWORD)")
 	flag.Parse()
 
 	nc, err := net.Dial("tcp", *addr)
@@ -27,6 +28,21 @@ func main() {
 	}
 	defer nc.Close()
 	r := resp.NewReader(nc)
+	if *password != "" {
+		if _, err := nc.Write(resp.EncodeCommand([]string{"AUTH", *password})); err != nil {
+			fmt.Fprintln(os.Stderr, "authentication write failed:", err)
+			os.Exit(1)
+		}
+		v, err := r.ReadValue()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "authentication failed:", err)
+			os.Exit(1)
+		}
+		if v.Kind == resp.Error {
+			fmt.Fprintln(os.Stderr, "authentication failed:", v.Str)
+			os.Exit(1)
+		}
+	}
 
 	do := func(args []string) bool {
 		if _, err := nc.Write(resp.EncodeCommand(args)); err != nil {

@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,18 +19,21 @@ import (
 )
 
 type Config struct {
-	Addr    string
-	AOFPath string // empty disables persistence
-	Fsync   string // always | everysec | no
+	Addr     string
+	Password string // optional shared password; prefer MINREDIS_PASSWORD environment variable
+	AOFPath  string // empty disables persistence
+	Fsync    string // always | everysec | no
 }
 
 type Server struct {
-	cfg   Config
-	db    *store.Store
-	aof   *aof.Log
-	hub   *hub
-	ln    net.Listener
-	start time.Time
+	cfg          Config
+	passwordHash [32]byte
+	authEnabled  bool
+	db           *store.Store
+	aof          *aof.Log
+	hub          *hub
+	ln           net.Listener
+	start        time.Time
 
 	mu    sync.Mutex
 	conns map[*conn]struct{}
@@ -41,12 +45,17 @@ type Server struct {
 
 // New builds a server and, if configured, replays the append-only file.
 func New(cfg Config) (*Server, error) {
+	passwordHash := sha256.Sum256([]byte(cfg.Password))
+	authEnabled := cfg.Password != ""
+	cfg.Password = "" // do not retain the plaintext password in server configuration
 	s := &Server{
-		cfg:   cfg,
-		db:    store.New(func() int64 { return time.Now().UnixMilli() }),
-		hub:   newHub(),
-		conns: map[*conn]struct{}{},
-		start: time.Now(),
+		cfg:          cfg,
+		passwordHash: passwordHash,
+		authEnabled:  authEnabled,
+		db:           store.New(func() int64 { return time.Now().UnixMilli() }),
+		hub:          newHub(),
+		conns:        map[*conn]struct{}{},
+		start:        time.Now(),
 	}
 	if cfg.AOFPath != "" {
 		pol, err := aof.ParsePolicy(cfg.Fsync)
