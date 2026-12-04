@@ -184,7 +184,7 @@ func cmdInfo(s *Server, a []string) (resp.Value, [][]string) {
 	fmt.Fprintf(&b, "# Clients\r\nconnected_clients:%d\r\n\r\n", s.clients())
 	fmt.Fprintf(&b, "# Stats\r\ntotal_connections_received:%d\r\ntotal_commands_processed:%d\r\n\r\n",
 		s.totalConns.Load(), s.totalCmds.Load())
-	fmt.Fprintf(&b, "# Persistence\r\naof_enabled:%d\r\n", btoi(s.aof != nil))
+	fmt.Fprintf(&b, "# Persistence\r\naof_enabled:%d\r\nrdb_enabled:%d\r\n", btoi(s.aof != nil), btoi(s.cfg.RDBPath != ""))
 	if s.aof != nil {
 		fmt.Fprintf(&b, "aof_current_size:%d\r\n", s.aof.Size())
 	}
