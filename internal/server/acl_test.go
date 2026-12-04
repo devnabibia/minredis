@@ -21,7 +21,7 @@ func TestNamedACLUserAndCommandPermissions(t *testing.T) {
 	reader.want("+OK", "AUTH", "reader", "read-secret")
 	reader.want("+PONG", "PING")
 	reader.want("-NOPERM this user has no permissions to run the 'set' command", "SET", "blocked", "1")
-	reader.want("\"(nil)\"", "GET", "blocked")
+	reader.want("nil", "GET", "blocked")
 
 	admin := dial(t, s.Addr())
 	admin.want("+OK", "AUTH", "admin", "admin-secret")
