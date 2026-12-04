@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -51,6 +52,19 @@ type Server struct {
 
 // New builds a server and, if configured, replays the append-only file.
 func New(cfg Config) (*Server, error) {
+	if cfg.AOFPath != "" && cfg.RDBPath != "" {
+		aofPath, err := filepath.Abs(cfg.AOFPath)
+		if err != nil {
+			return nil, fmt.Errorf("resolve AOF path: %w", err)
+		}
+		rdbPath, err := filepath.Abs(cfg.RDBPath)
+		if err != nil {
+			return nil, fmt.Errorf("resolve RDB path: %w", err)
+		}
+		if aofPath == rdbPath {
+			return nil, fmt.Errorf("AOF and RDB paths must be different")
+		}
+	}
 	if (cfg.TLSCertFile == "") != (cfg.TLSKeyFile == "") {
 		return nil, fmt.Errorf("both TLS certificate and key files must be configured")
 	}
