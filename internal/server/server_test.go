@@ -527,7 +527,6 @@ func BenchmarkSetGetParallel(b *testing.B) {
 	})
 }
 
-
 func TestScan(t *testing.T) {
 	s, _ := start(t, Config{})
 	c := dial(t, s.Addr())
