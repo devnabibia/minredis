@@ -47,6 +47,8 @@ func TestLoadRejectsUnsupportedAndCorruptSnapshots(t *testing.T) {
 		`{"version":1,"entries":[{"key":"x","kind":99}]}`,
 		`{"version":1,"entries":[{"key":"x","kind":1},{"key":"x","kind":1}]}`,
 		`not-json`,
+		`{"version":1,"entries":[]} {"version":1,"entries":[]}`,
+		`{"version":1,"entries":[]} trailing-bytes`,
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
