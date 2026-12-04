@@ -72,7 +72,7 @@ The container listens on `0.0.0.0:6380` so Docker port forwarding works. Add a p
 | Group | Commands |
 |---|---|
 | Strings | `SET` (`EX`, `PX`, `NX`, `XX`, `KEEPTTL`), `GET`, `MSET`, `MGET`, `APPEND`, `STRLEN`, `INCR`, `DECR`, `INCRBY`, `DECRBY` |
-| Keys | `DEL`, `EXISTS`, `KEYS`, `TYPE`, `DBSIZE`, `FLUSHALL` |
+| Keys | `DEL`, `EXISTS`, `KEYS`, `SCAN`, `TYPE`, `DBSIZE`, `FLUSHALL` |
 | Expiry | `EXPIRE`, `PEXPIRE`, `PEXPIREAT`, `TTL`, `PTTL`, `PERSIST` |
 | Lists | `LPUSH`, `RPUSH`, `LPOP`, `RPOP`, `LRANGE`, `LLEN` |
 | Hashes | `HSET`, `HGET`, `HDEL`, `HGETALL`, `HLEN` |
@@ -107,7 +107,7 @@ internal/server         TCP connections, commands, Pub/Sub and lifecycle
 
 ## Current limitations
 
-This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite is synchronous; and features such as `SCAN`, `WATCH`, Lua, sorted sets, streams, replication, RDB snapshots, AUTH and TLS are not implemented.
+This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite is synchronous; and features such as `WATCH`, Lua, sorted sets, streams, replication, RDB snapshots, AUTH and TLS are not implemented.
 
 ## Roadmap
 
