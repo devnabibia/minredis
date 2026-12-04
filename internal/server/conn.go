@@ -2,6 +2,8 @@ package server
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
@@ -34,6 +36,7 @@ type conn struct {
 	dirty   bool // a queued command was invalid, so EXEC must abort
 	queue   []queued
 	subs    map[string]struct{}
+	authenticated bool
 }
 
 func newConn(s *Server, nc net.Conn) *conn {
@@ -43,6 +46,7 @@ func newConn(s *Server, nc net.Conn) *conn {
 		r:    resp.NewReader(nc),
 		w:    bufio.NewWriterSize(nc, 16<<10),
 		subs: map[string]struct{}{},
+		authenticated: !s.authEnabled,
 	}
 }
 
@@ -121,7 +125,29 @@ func (c *conn) handle(args []string) (quit bool) {
 	name := strings.ToUpper(args[0])
 	s := c.srv
 
+	if s.authEnabled && !c.authenticated && name != "AUTH" && name != "QUIT" {
+		c.send(resp.Err("NOAUTH Authentication required."))
+		return false
+	}
+
 	switch name {
+	case "AUTH":
+		if len(args) != 2 {
+			c.send(wrongArgs(name))
+			return false
+		}
+		if !s.authEnabled {
+			c.send(resp.Err("ERR AUTH called without any password configured"))
+			return false
+		}
+		candidate := sha256.Sum256([]byte(args[1]))
+		if subtle.ConstantTimeCompare(candidate[:], s.passwordHash[:]) != 1 {
+			c.send(resp.Err("WRONGPASS invalid username-password pair or user is disabled."))
+			return false
+		}
+		c.authenticated = true
+		c.send(resp.OK)
+		return false
 	case "QUIT":
 		c.send(resp.OK)
 		return true
