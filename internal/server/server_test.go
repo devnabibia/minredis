@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/example/minired/internal/resp"
+	"github.com/devnabibia/minredis/internal/resp"
 )
 
 type client struct {

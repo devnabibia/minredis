@@ -1,3 +1,3 @@
-module github.com/example/minired
+module github.com/devnabibia/minredis
 
 go 1.22

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/example/minired/internal/resp"
-	"github.com/example/minired/internal/store"
+	"github.com/devnabibia/minredis/internal/resp"
+	"github.com/devnabibia/minredis/internal/store"
 )
 
 // A handler runs with the DB lock held. It returns the reply and, optionally,
