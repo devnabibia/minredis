@@ -2,8 +2,8 @@ package server
 
 import (
 	"path/filepath"
-	"testing"
 	"strings"
+	"testing"
 
 	"github.com/devnabibia/minredis/internal/resp"
 )
