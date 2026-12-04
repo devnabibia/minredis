@@ -49,13 +49,13 @@ func New(cfg Config) (*Server, error) {
 	authEnabled := cfg.Password != ""
 	cfg.Password = "" // do not retain the plaintext password in server configuration
 	s := &Server{
-		cfg:   cfg,
+		cfg:          cfg,
 		passwordHash: passwordHash,
-		authEnabled: authEnabled,
-		db:    store.New(func() int64 { return time.Now().UnixMilli() }),
-		hub:   newHub(),
-		conns: map[*conn]struct{}{},
-		start: time.Now(),
+		authEnabled:  authEnabled,
+		db:           store.New(func() int64 { return time.Now().UnixMilli() }),
+		hub:          newHub(),
+		conns:        map[*conn]struct{}{},
+		start:        time.Now(),
 	}
 	if cfg.AOFPath != "" {
 		pol, err := aof.ParsePolicy(cfg.Fsync)
