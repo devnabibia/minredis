@@ -9,9 +9,9 @@ A lightweight Redis-compatible in-memory database server written in Go. It speak
 - Pub/Sub
 - Append-only-file (AOF) persistence, replay and rewrite
 - Small interactive CLI
-- Graceful shutdown and bounded protocol input
+- Optional shared-password authentication with constant-time hash comparison\n- Graceful shutdown and bounded protocol input
 
-> **Security:** minredis currently has no AUTH or TLS support. Keep it bound to localhost or a trusted private network. Do not expose it directly to the public internet.
+> **Security:** minredis supports optional shared-password AUTH, but does not yet support TLS or per-user ACLs. Passwords sent over plain TCP can be intercepted. Keep it on localhost or a trusted private network; use a private encrypted tunnel when connecting across networks. Do not expose it directly to the public internet.
 
 ## Requirements
 
@@ -23,13 +23,13 @@ A lightweight Redis-compatible in-memory database server written in Go. It speak
 Start the server:
 
 ```sh
-go run . -addr 127.0.0.1:6380 -aof data.aof -fsync everysec
+MINREDIS_PASSWORD="change-this-to-a-long-random-secret" go run . -addr 127.0.0.1:6380 -aof data.aof -fsync everysec
 ```
 
 In another terminal, start the bundled client:
 
 ```sh
-go run ./cmd/cli -addr 127.0.0.1:6380
+MINREDIS_PASSWORD="change-this-to-a-long-random-secret" go run ./cmd/cli -addr 127.0.0.1:6380
 ```
 
 Or run a single command:
@@ -52,7 +52,7 @@ redis-cli -h 127.0.0.1 -p 6380 PING
 |---|---|---|
 | `-addr` | `127.0.0.1:6380` | TCP listen address |
 | `-aof` | disabled | Append-only persistence file |
-| `-fsync` | `everysec` | AOF durability: `always`, `everysec`, or `no` |
+| `-fsync` | `everysec` | AOF durability: `always`, `everysec`, or `no` |\n\nSet `MINREDIS_PASSWORD` on the server to require `AUTH`. Set the same variable on the bundled CLI, or pass `-password` (avoid command-line passwords on shared machines). Without this variable, authentication is disabled for local development.
 
 With AOF enabled, successful writes are replayed at startup. The server truncates an incomplete final command after a crash. `everysec` is the default balance between throughput and durability; `always` is slower but syncs before acknowledging each write.
 
@@ -65,7 +65,7 @@ docker build -t minredis .
 docker run --rm --name minredis -p 6380:6380 minredis
 ```
 
-The container listens on `0.0.0.0:6380` so Docker port forwarding works. Add a persistent volume and an AOF path if you need data to survive container replacement. Because authentication and TLS are not implemented, publish the port only on a trusted host/network.
+The container listens on `0.0.0.0:6380` so Docker port forwarding works. Add a persistent volume and an AOF path if you need data to survive container replacement. Authentication is enabled by setting `MINREDIS_PASSWORD` in the container environment. TLS is not yet implemented, so publish the port only on a trusted host/network or behind an encrypted tunnel.
 
 ## Supported commands
 
@@ -107,11 +107,11 @@ internal/server         TCP connections, commands, Pub/Sub and lifecycle
 
 ## Current limitations
 
-This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite is synchronous; and features such as `WATCH`, Lua, sorted sets, streams, replication, RDB snapshots, AUTH and TLS are not implemented.
+This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite is synchronous; and features such as `WATCH`, Lua, sorted sets, streams, replication, RDB snapshots, TLS and per-user ACLs are not implemented.
 
 ## Roadmap
 
 - Add `SCAN` and keyspace iteration
-- Add authentication and TLS before considering untrusted network access
+- Add TLS and per-user ACLs before considering untrusted network access
 - Add snapshot-based persistence and replication
 - Benchmark and evaluate sharded locking
