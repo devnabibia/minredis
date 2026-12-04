@@ -528,7 +528,8 @@ func BenchmarkSetGetParallel(b *testing.B) {
 }
 
 func TestScan(t *testing.T) {
-	s, _ := start(t, Config{})
+	s, stop := start(t, Config{})
+	defer stop()
 	c := dial(t, s.Addr())
 	c.do("MSET", "user:1", "a", "user:2", "b", "session:1", "c", "user:3", "d")
 
