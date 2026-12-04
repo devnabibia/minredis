@@ -526,3 +526,28 @@ func BenchmarkSetGetParallel(b *testing.B) {
 		}
 	})
 }
+
+
+func TestScan(t *testing.T) {
+	s, _ := start(t, Config{})
+	c := dial(t, s.Addr())
+	c.do("MSET", "user:1", "a", "user:2", "b", "session:1", "c", "user:3", "d")
+
+	first := c.do("SCAN", "0", "MATCH", "user:*", "COUNT", "2")
+	if first.Kind != resp.Array || len(first.Elems) != 2 || first.Elems[0].Str != "2" {
+		t.Fatalf("unexpected first SCAN page: %v", first)
+	}
+	if got := first.Elems[1].String(); got != `["user:1", "user:2"]` {
+		t.Fatalf("first page = %s", got)
+	}
+	second := c.do("SCAN", first.Elems[0].Str, "MATCH", "user:*", "COUNT", "2")
+	if second.Elems[0].Str != "0" || second.Elems[1].String() != `["user:3"]` {
+		t.Fatalf("second page = %v", second)
+	}
+
+	c.want("-ERR invalid cursor", "SCAN", "not-a-number")
+	c.want("-ERR COUNT must be a positive integer", "SCAN", "0", "COUNT", "0")
+	c.want("-ERR syntax error", "SCAN", "0", "UNKNOWN", "x")
+	c.want("-ERR syntax error", "SCAN", "0", "MATCH")
+	c.want("[\"0\", []]", "SCAN", "999", "COUNT", "2")
+}
