@@ -19,21 +19,21 @@ import (
 )
 
 type Config struct {
-	Addr    string
+	Addr     string
 	Password string // optional shared password; prefer MINREDIS_PASSWORD environment variable
-	AOFPath string // empty disables persistence
-	Fsync   string // always | everysec | no
+	AOFPath  string // empty disables persistence
+	Fsync    string // always | everysec | no
 }
 
 type Server struct {
-	cfg   Config
+	cfg          Config
 	passwordHash [32]byte
-	authEnabled bool
-	db    *store.Store
-	aof   *aof.Log
-	hub   *hub
-	ln    net.Listener
-	start time.Time
+	authEnabled  bool
+	db           *store.Store
+	aof          *aof.Log
+	hub          *hub
+	ln           net.Listener
+	start        time.Time
 
 	mu    sync.Mutex
 	conns map[*conn]struct{}
