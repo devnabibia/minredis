@@ -1,3 +1,7 @@
+package server
+
+import "testing"
+
 func TestAuthentication(t *testing.T) {
 	s, stop := start(t, Config{Password: "correct-horse-battery"})
 	defer stop()
