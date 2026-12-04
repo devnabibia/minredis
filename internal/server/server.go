@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/devnabibia/minredis/internal/aof"
+	"github.com/devnabibia/minredis/internal/rdb"
 	"github.com/devnabibia/minredis/internal/resp"
 	"github.com/devnabibia/minredis/internal/store"
 )
@@ -22,7 +24,8 @@ import (
 type Config struct {
 	Addr        string
 	Password    string // optional shared password; prefer MINREDIS_PASSWORD environment variable
-	AOFPath     string // empty disables persistence
+	AOFPath     string // empty disables append-only persistence
+	RDBPath     string // empty disables snapshots
 	Fsync       string // always | everysec | no
 	TLSCertFile string // optional PEM certificate chain
 	TLSKeyFile  string // optional PEM private key
@@ -62,6 +65,34 @@ func New(cfg Config) (*Server, error) {
 		hub:          newHub(),
 		conns:        map[*conn]struct{}{},
 		start:        time.Now(),
+	}
+	if cfg.RDBPath != "" {
+		records, err := rdb.Load(cfg.RDBPath)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if err == nil {
+			for _, record := range records {
+				entry := &store.Entry{
+					Kind: record.Kind, Str: record.Str,
+					List: append([]string(nil), record.List...),
+					Hash: record.Hash, Set: make(map[string]struct{}, len(record.Set)),
+					ExpireAt: record.ExpireAt,
+				}
+				if record.Hash != nil {
+					entry.Hash = make(map[string]string, len(record.Hash))
+					for field, value := range record.Hash {
+						entry.Hash[field] = value
+					}
+				}
+				for _, member := range record.Set {
+					entry.Set[member] = struct{}{}
+				}
+				s.db.Put(record.Key, entry)
+			}
+			s.db.SweepExpired(len(records))
+			slog.Info("RDB snapshot loaded", "path", cfg.RDBPath, "keys", s.db.Len())
+		}
 	}
 	if cfg.AOFPath != "" {
 		pol, err := aof.ParsePolicy(cfg.Fsync)
