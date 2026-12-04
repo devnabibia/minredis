@@ -12,9 +12,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/example/minired/internal/aof"
-	"github.com/example/minired/internal/resp"
-	"github.com/example/minired/internal/store"
+	"github.com/devnabibia/minredis/internal/aof"
+	"github.com/devnabibia/minredis/internal/resp"
+	"github.com/devnabibia/minredis/internal/store"
 )
 
 type Config struct {
