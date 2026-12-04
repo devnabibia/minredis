@@ -23,9 +23,10 @@ func main() {
 	tlsCert := flag.String("tls-cert", "", "TLS certificate PEM file")
 	tlsKey := flag.String("tls-key", "", "TLS private key PEM file")
 	password := os.Getenv("MINREDIS_PASSWORD")
+	aclFile := flag.String("aclfile", "", "JSON file containing named ACL users and command allowlists")
 	flag.Parse()
 
-	srv, err := server.New(server.Config{Addr: *addr, AOFPath: *aofPath, RDBPath: *rdbPath, Fsync: *fsync, Password: password, TLSCertFile: *tlsCert, TLSKeyFile: *tlsKey})
+	srv, err := server.New(server.Config{Addr: *addr, AOFPath: *aofPath, RDBPath: *rdbPath, Fsync: *fsync, Password: password, ACLFile: *aclFile, TLSCertFile: *tlsCert, TLSKeyFile: *tlsKey})
 	if err != nil {
 		slog.Error("startup failed", "err", err)
 		os.Exit(1)
