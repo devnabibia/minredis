@@ -45,3 +45,10 @@ func TestSaveRequiresConfiguredPath(t *testing.T) {
 		t.Fatalf("SAVE without RDB path = %v", got)
 	}
 }
+
+func TestRDBAndAOFPathsMustDiffer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shared.data")
+	if _, err := New(Config{AOFPath: path, RDBPath: path}); err == nil {
+		t.Fatal("expected startup to reject identical AOF and RDB paths")
+	}
+}
