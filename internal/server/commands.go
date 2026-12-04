@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/devnabibia/minredis/internal/resp"
+	"github.com/devnabibia/minredis/internal/rdb"
 	"github.com/devnabibia/minredis/internal/store"
 )
 
@@ -55,7 +56,7 @@ func init() {
 		{"HGETALL", 2, false, cmdHGetAll}, {"HLEN", 2, false, cmdHLen},
 		{"SADD", -3, true, cmdSAdd}, {"SREM", -3, true, cmdSRem}, {"SMEMBERS", 2, false, cmdSMembers},
 		{"SISMEMBER", 3, false, cmdSIsMember}, {"SCARD", 2, false, cmdSCard},
-		{"INFO", -1, false, cmdInfo}, {"BGREWRITEAOF", 1, false, cmdRewriteAOF}, {"COMMAND", -1, false, cmdCommand},
+		{"INFO", -1, false, cmdInfo}, {"SAVE", 1, false, cmdSave}, {"BGREWRITEAOF", 1, false, cmdRewriteAOF}, {"COMMAND", -1, false, cmdCommand},
 	} {
 		commands[c.name] = c
 	}
@@ -196,6 +197,38 @@ func btoi(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// cmdSave writes a consistent snapshot while the command's DB lock is held.
+func cmdSave(s *Server, a []string) (resp.Value, [][]string) {
+	if s.cfg.RDBPath == "" {
+		return resp.Err("ERR RDB snapshots are not configured (use -rdb)"), nil
+	}
+	if err := rdb.Save(s.cfg.RDBPath, snapshotRecords(s.db)); err != nil {
+		return resp.Err("ERR snapshot failed: " + err.Error()), nil
+	}
+	return resp.OK, nil
+}
+
+func snapshotRecords(db *store.Store) []rdb.Record {
+	records := make([]rdb.Record, 0, db.Len())
+	db.Range(func(key string, entry *store.Entry) {
+		record := rdb.Record{Key: key, Kind: entry.Kind, Str: entry.Str, ExpireAt: entry.ExpireAt}
+		record.List = append([]string(nil), entry.List...)
+		if entry.Hash != nil {
+			record.Hash = make(map[string]string, len(entry.Hash))
+			for field, value := range entry.Hash {
+				record.Hash[field] = value
+			}
+		}
+		for member := range entry.Set {
+			record.Set = append(record.Set, member)
+		}
+		sort.Strings(record.Set)
+		records = append(records, record)
+	})
+	sort.Slice(records, func(i, j int) bool { return records[i].Key < records[j].Key })
+	return records
 }
 
 // BGREWRITEAOF compacts the log to the minimal commands that rebuild the dataset.
