@@ -69,7 +69,7 @@ func (u aclUser) allowsCommandKeys(command string, args []string) bool {
 		for i := 1; i < len(args); i += 2 {
 			keys = append(keys, args[i])
 		}
-	case "KEYS", "SCAN", "DBSIZE", "FLUSHALL", "SAVE", "BGSAVE", "BGREWRITEAOF":
+	case "KEYS", "SCAN", "DBSIZE", "INFO", "FLUSHALL", "SAVE", "BGSAVE", "BGREWRITEAOF":
 		return u.allowsAllKeys()
 	default:
 		return true
