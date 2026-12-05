@@ -157,7 +157,11 @@ func (s *Server) replicateOnce(ctx context.Context) error {
 	writer := bufio.NewWriter(nc)
 	nc.SetDeadline(time.Now().Add(30 * time.Second))
 	if s.replicaPassword != "" {
-		resp.Write(writer, resp.Strings([]string{"AUTH", s.replicaPassword}))
+		username := s.cfg.ReplicaUser
+		if username == "" {
+			username = "default"
+		}
+		resp.Write(writer, resp.Strings([]string{"AUTH", username, s.replicaPassword}))
 		if err := writer.Flush(); err != nil {
 			return err
 		}
