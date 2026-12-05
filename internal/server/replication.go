@@ -296,15 +296,43 @@ func (s *Server) applyReplicated(args []string) error {
 	return nil
 }
 
+func (s *Server) isReplicaRole() bool {
+	s.roleMu.RLock()
+	defer s.roleMu.RUnlock()
+	return s.isReplica
+}
+
+// promoteReplica stops upstream synchronization before changing the runtime role.
+// The role lock prevents new writes from being admitted until the sync goroutine exits.
+func (s *Server) promoteReplica() error {
+	s.roleMu.Lock()
+	defer s.roleMu.Unlock()
+	if !s.isReplica {
+		return nil
+	}
+	if s.replicaCancel != nil {
+		s.replicaCancel()
+	}
+	if s.replicaDone != nil {
+		<-s.replicaDone
+	}
+	s.isReplica = false
+	s.cfg.ReplicaOf = ""
+	s.replicaCancel = nil
+	s.replicaDone = nil
+	s.replicationState.Store("disconnected")
+	return nil
+}
+
 func (s *Server) replicationStatus() string {
-	if s.cfg.ReplicaOf == "" {
+	if !s.isReplicaRole() {
 		return "master"
 	}
 	return "replica"
 }
 
 func (s *Server) replicationLinkStatus() string {
-	if s.cfg.ReplicaOf == "" {
+	if !s.isReplicaRole() {
 		return "none"
 	}
 	return s.replicationState.Load().(string)
