@@ -136,6 +136,10 @@ func (c *conn) handle(args []string) (quit bool) {
 			c.fail(resp.Err("NOPERM this user has no permissions to run the '" + strings.ToLower(name) + "' command"))
 			return false
 		}
+		if !user.allowsCommandKeys(name, args) {
+			c.fail(resp.Err("NOPERM this user has no permissions to access one of the keys used as arguments"))
+			return false
+		}
 	}
 
 	switch name {
