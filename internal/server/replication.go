@@ -153,6 +153,15 @@ func (s *Server) replicateOnce(ctx context.Context) error {
 		return err
 	}
 	defer nc.Close()
+	closed := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			nc.Close()
+		case <-closed:
+		}
+	}()
+	defer close(closed)
 	reader := resp.NewReader(nc)
 	writer := bufio.NewWriter(nc)
 	nc.SetDeadline(time.Now().Add(30 * time.Second))
