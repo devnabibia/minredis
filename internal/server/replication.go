@@ -218,3 +218,9 @@ func (s *Server) replicationStatus() string {
 	}
 	return s.replicationState.Load()
 }
+
+func (s *Server) replicaCount() int {
+	s.replicationMu.Lock()
+	defer s.replicationMu.Unlock()
+	return len(s.replicas)
+}
