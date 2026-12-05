@@ -20,7 +20,6 @@ func TestBGSAVERunsAndRestoresSnapshot(t *testing.T) {
 		c.want("+OK", "SET", fmt.Sprintf("key:%04d", i), strings.Repeat("v", 128))
 	}
 	c.want("+Background saving started", "BGSAVE")
-	c.want("-ERR background save already in progress", "BGSAVE")
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -56,4 +55,16 @@ func TestBGSAVERequiresConfiguredPath(t *testing.T) {
 	if got.Kind != resp.Error || !strings.Contains(got.Str, "use -rdb") {
 		t.Fatalf("BGSAVE without RDB path = %v", got)
 	}
+}
+
+func TestBGSAVERejectsConcurrentSnapshot(t *testing.T) {
+	s, stop := start(t, Config{RDBPath: filepath.Join(t.TempDir(), "dump.rdb")}, func(s *Server) {
+		s.snapshotMu.Lock()
+		s.snapshotInProgress = true
+		s.snapshotMu.Unlock()
+	})
+	defer stop()
+	c := dial(t, s.Addr())
+	c.want("-ERR background save already in progress", "BGSAVE")
+	c.want("-ERR background save already in progress", "SAVE")
 }
