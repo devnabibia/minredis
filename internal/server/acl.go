@@ -109,9 +109,12 @@ func parseACLUser(name string, definition aclUserDefinition) (aclUser, error) {
 	} else {
 		digest = passwordDigest(definition.Password)
 	}
-	user := aclUser{passwordHash: digest, commands: map[string]struct{}{}, keyPatterns: append([]string(nil), definition.Keys...)}
-	if user.keyPatterns == nil {
+	user := aclUser{passwordHash: digest, commands: map[string]struct{}{}}
+	if definition.Keys == nil {
 		user.keyPatterns = []string{"*"}
+	} else {
+		user.keyPatterns = make([]string, len(definition.Keys))
+		copy(user.keyPatterns, definition.Keys)
 	}
 	for _, command := range definition.Commands {
 		command = strings.ToUpper(strings.TrimSpace(command))
@@ -150,7 +153,11 @@ func cloneACLUser(user aclUser) aclUser {
 		passwordHash: user.passwordHash,
 		commands:     make(map[string]struct{}, len(user.commands)),
 		allCommands:  user.allCommands,
-		keyPatterns:  append([]string(nil), user.keyPatterns...),
+		keyPatterns:  nil,
+	}
+	if user.keyPatterns != nil {
+		copyUser.keyPatterns = make([]string, len(user.keyPatterns))
+		copy(copyUser.keyPatterns, user.keyPatterns)
 	}
 	for command := range user.commands {
 		copyUser.commands[command] = struct{}{}
