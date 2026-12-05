@@ -131,7 +131,7 @@ This is an educational, lightweight Redis-compatible server, not a drop-in repla
 
 ## Roadmap
 
-- Add `SCAN` and keyspace iteration
-- Add runtime ACL administration
-- Add key-pattern ACLs and runtime ACL administration\n- Add replication
+- Add `SCAN` and keyspace iteration (implemented)
+- Add key-pattern ACLs and runtime ACL administration (implemented)
+- Add replication
 - Benchmark and evaluate sharded locking
