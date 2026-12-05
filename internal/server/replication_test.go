@@ -1,9 +1,14 @@
 package server
 
 import (
+	"bufio"
+	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/devnabibia/minredis/internal/resp"
 )
 
 func waitForReplica(t *testing.T, c *client, command []string, expected string) {
@@ -57,4 +62,61 @@ func TestReplicaRequiresPrimaryAndReportsRole(t *testing.T) {
 
 func contains(value, fragment string) bool {
 	return strings.Contains(value, fragment)
+}
+
+func TestPrimarySupportsPartialResynchronization(t *testing.T) {
+	primary, stop := start(t, Config{})
+	defer stop()
+	writer := dial(t, primary.Addr())
+	writer.want("+OK", "SET", "before", "sync")
+
+	connect := func(id, offset string) (net.Conn, *resp.Reader, *bufio.Writer, string) {
+		t.Helper()
+		nc, err := net.Dial("tcp", primary.Addr())
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader := resp.NewReader(nc)
+		out := bufio.NewWriter(nc)
+		resp.Write(out, resp.Strings([]string{"PSYNC", id, offset}))
+		if err := out.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		reply, err := reader.ReadValue()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return nc, reader, out, reply.Str
+	}
+
+	nc, reader, _, mode := connect("", "-1")
+	if mode != "FULLRESYNC" {
+		t.Fatalf("expected full sync, got %q", mode)
+	}
+	if args, err := reader.ReadCommand(); err != nil || len(args) != 1 || args[0] != "FLUSHALL" {
+		t.Fatalf("expected FLUSHALL, got %v, %v", args, err)
+	}
+	if args, err := reader.ReadCommand(); err != nil || len(args) != 3 || args[0] != "SET" {
+		t.Fatalf("expected snapshot SET, got %v, %v", args, err)
+	}
+	state, err := reader.ReadCommand()
+	if err != nil || len(state) != 3 || state[0] != "REPLSTATE" {
+		t.Fatalf("expected replication state marker, got %v, %v", state, err)
+	}
+	offset, err := strconv.ParseInt(state[2], 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = nc.Close()
+
+	writer.want("+OK", "SET", "after", "disconnect")
+	nc, reader, _, mode = connect(state[1], strconv.FormatInt(offset, 10))
+	defer nc.Close()
+	if mode != "CONTINUE" {
+		t.Fatalf("expected partial sync, got %q", mode)
+	}
+	args, err := reader.ReadCommand()
+	if err != nil || len(args) != 3 || args[0] != "SET" || args[1] != "after" || args[2] != "disconnect" {
+		t.Fatalf("expected missed write from backlog, got %v, %v", args, err)
+	}
 }
