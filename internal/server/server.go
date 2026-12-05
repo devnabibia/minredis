@@ -38,6 +38,7 @@ type Server struct {
 	cfg          Config
 	passwordHash [32]byte
 	authEnabled  bool
+	aclMu        sync.RWMutex
 	users        map[string]aclUser
 	db           *store.Store
 	aof          *aof.Log
@@ -93,23 +94,12 @@ func New(cfg Config) (*Server, error) {
 			return nil, fmt.Errorf("parse ACL file: %w", err)
 		}
 		for name, definition := range file.Users {
-			if name == "" || definition.Password == "" || len(definition.Commands) == 0 {
-				return nil, fmt.Errorf("ACL user %q must have a password and at least one command permission", name)
-			}
-			user := aclUser{passwordHash: sha256.Sum256([]byte(definition.Password)), commands: map[string]struct{}{}, keyPatterns: append([]string(nil), definition.Keys...)}
-			if len(user.keyPatterns) == 0 {
-				user.keyPatterns = []string{"*"}
-			}
-			for _, command := range definition.Commands {
-				command = strings.ToUpper(strings.TrimSpace(command))
-				if command == "*" {
-					user.allCommands = true
-				}
-				if command != "" {
-					user.commands[command] = struct{}{}
-				}
+			user, err := parseACLUser(name, definition)
+			if err != nil {
+				return nil, err
 			}
 			users[name] = user
+
 		}
 	}
 	if authEnabled && len(users) == 0 {

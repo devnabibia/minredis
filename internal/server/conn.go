@@ -131,7 +131,7 @@ func (c *conn) handle(args []string) (quit bool) {
 		return false
 	}
 	if c.authenticated && s.authEnabled && name != "AUTH" && name != "QUIT" && name != "MULTI" && name != "EXEC" && name != "DISCARD" {
-		user, ok := s.users[c.username]
+		user, ok := s.aclUser(c.username)
 		if !ok || !user.allows(name) {
 			c.fail(resp.Err("NOPERM this user has no permissions to run the '" + strings.ToLower(name) + "' command"))
 			return false
@@ -143,6 +143,9 @@ func (c *conn) handle(args []string) (quit bool) {
 	}
 
 	switch name {
+	case "ACL":
+		c.handleACL(args)
+		return false
 	case "AUTH":
 		if len(args) != 2 && len(args) != 3 {
 			c.send(wrongArgs(name))
@@ -156,7 +159,7 @@ func (c *conn) handle(args []string) (quit bool) {
 		if len(args) == 3 {
 			username, password = args[1], args[2]
 		}
-		user, ok := s.users[username]
+		user, ok := s.aclUser(username)
 		candidate := passwordDigest(password)
 		if !ok || subtle.ConstantTimeCompare(candidate[:], user.passwordHash[:]) != 1 {
 			c.send(resp.Err("WRONGPASS invalid username-password pair or user is disabled."))
