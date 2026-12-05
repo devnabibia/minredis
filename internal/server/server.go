@@ -96,7 +96,10 @@ func New(cfg Config) (*Server, error) {
 			if name == "" || definition.Password == "" || len(definition.Commands) == 0 {
 				return nil, fmt.Errorf("ACL user %q must have a password and at least one command permission", name)
 			}
-			user := aclUser{passwordHash: sha256.Sum256([]byte(definition.Password)), commands: map[string]struct{}{}}
+			user := aclUser{passwordHash: sha256.Sum256([]byte(definition.Password)), commands: map[string]struct{}{}, keyPatterns: append([]string(nil), definition.Keys...)}
+			if len(user.keyPatterns) == 0 {
+				user.keyPatterns = []string{"*"}
+			}
 			for _, command := range definition.Commands {
 				command = strings.ToUpper(strings.TrimSpace(command))
 				if command == "*" {
