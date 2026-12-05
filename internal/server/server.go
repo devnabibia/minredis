@@ -119,16 +119,16 @@ func New(cfg Config) (*Server, error) {
 	}
 	cfg.Password = "" // do not retain the plaintext password in server configuration
 	s := &Server{
-		cfg:              cfg,
-		passwordHash:     passwordHash,
-		replicaPassword:  replicaPassword,
-		replicas:         map[*replicaPeer]struct{}{},
-		authEnabled:      authEnabled,
-		users:            users,
-		db:               store.New(func() int64 { return time.Now().UnixMilli() }),
-		hub:              newHub(),
-		conns:            map[*conn]struct{}{},
-		start:            time.Now(),
+		cfg:             cfg,
+		passwordHash:    passwordHash,
+		replicaPassword: replicaPassword,
+		replicas:        map[*replicaPeer]struct{}{},
+		authEnabled:     authEnabled,
+		users:           users,
+		db:              store.New(func() int64 { return time.Now().UnixMilli() }),
+		hub:             newHub(),
+		conns:           map[*conn]struct{}{},
+		start:           time.Now(),
 	}
 	s.replicationState.Store("disconnected")
 	if cfg.RDBPath != "" {
