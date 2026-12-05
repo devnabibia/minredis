@@ -29,6 +29,9 @@ type Config struct {
 	ACLFile     string // optional JSON file defining named users and command allowlists
 	AOFPath     string // empty disables append-only persistence
 	RDBPath     string // empty disables snapshots
+	ReplicaOf   string // upstream primary address; empty makes this server a primary
+	ReplicaUser string // optional upstream ACL username
+	ReplicaPassword string // optional upstream password
 	Fsync       string // always | everysec | no
 	TLSCertFile string // optional PEM certificate chain
 	TLSKeyFile  string // optional PEM private key
@@ -37,6 +40,11 @@ type Config struct {
 type Server struct {
 	cfg          Config
 	passwordHash [32]byte
+	replicaPassword string
+	replicationMu sync.Mutex
+	replicas map[*replicaPeer]struct{}
+	replicationState atomic.Value
+	replicationWG sync.WaitGroup
 	authEnabled  bool
 	aclMu        sync.RWMutex
 	users        map[string]aclUser
@@ -79,6 +87,10 @@ func New(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("both TLS certificate and key files must be configured")
 	}
 	passwordHash := sha256.Sum256([]byte(cfg.Password))
+	replicaPassword := cfg.ReplicaPassword
+	if replicaPassword == "" {
+		replicaPassword = cfg.Password
+	}
 	authEnabled := cfg.Password != "" || cfg.ACLFile != ""
 	users := map[string]aclUser{}
 	if cfg.Password != "" {
@@ -109,6 +121,8 @@ func New(cfg Config) (*Server, error) {
 	s := &Server{
 		cfg:          cfg,
 		passwordHash: passwordHash,
+		replicaPassword: replicaPassword,
+		replicas: map[*replicaPeer]struct{}{},
 		authEnabled:  authEnabled,
 		users:        users,
 		db:           store.New(func() int64 { return time.Now().UnixMilli() }),
@@ -116,6 +130,7 @@ func New(cfg Config) (*Server, error) {
 		conns:        map[*conn]struct{}{},
 		start:        time.Now(),
 	}
+	s.replicationState.Store("disconnected")
 	if cfg.RDBPath != "" {
 		records, err := rdb.Load(cfg.RDBPath)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -222,6 +237,13 @@ func (s *Server) Serve(ctx context.Context) error {
 			return err
 		}
 	}
+	if s.cfg.ReplicaOf != "" {
+		s.replicationWG.Add(1)
+		go func() {
+			defer s.replicationWG.Done()
+			s.replicaLoop(ctx)
+		}()
+	}
 	sweepDone := make(chan struct{})
 	go func() { defer close(sweepDone); s.sweepLoop(ctx) }()
 
@@ -258,6 +280,7 @@ func (s *Server) Serve(ctx context.Context) error {
 
 	s.wg.Wait()
 	s.snapshotWG.Wait()
+	s.replicationWG.Wait()
 	<-sweepDone
 	if s.aof != nil {
 		if err := s.aof.Close(); err != nil && acceptErr == nil {
