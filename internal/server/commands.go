@@ -56,7 +56,7 @@ func init() {
 		{"HGETALL", 2, false, cmdHGetAll}, {"HLEN", 2, false, cmdHLen},
 		{"SADD", -3, true, cmdSAdd}, {"SREM", -3, true, cmdSRem}, {"SMEMBERS", 2, false, cmdSMembers},
 		{"SISMEMBER", 3, false, cmdSIsMember}, {"SCARD", 2, false, cmdSCard},
-		{"INFO", -1, false, cmdInfo}, {"SAVE", 1, false, cmdSave}, {"BGREWRITEAOF", 1, false, cmdRewriteAOF}, {"COMMAND", -1, false, cmdCommand},
+		{"INFO", -1, false, cmdInfo}, {"SAVE", 1, false, cmdSave}, {"BGSAVE", 1, false, cmdBGSave}, {"BGREWRITEAOF", 1, false, cmdRewriteAOF}, {"COMMAND", -1, false, cmdCommand},
 	} {
 		commands[c.name] = c
 	}
@@ -204,10 +204,69 @@ func cmdSave(s *Server, a []string) (resp.Value, [][]string) {
 	if s.cfg.RDBPath == "" {
 		return resp.Err("ERR RDB snapshots are not configured (use -rdb)"), nil
 	}
-	if err := rdb.Save(s.cfg.RDBPath, snapshotRecords(s.db)); err != nil {
+	s.snapshotMu.Lock()
+	if s.snapshotInProgress {
+		s.snapshotMu.Unlock()
+		return resp.Err("ERR background save already in progress"), nil
+	}
+	s.snapshotInProgress = true
+	s.lastSaveStatus = "in-progress"
+	s.snapshotMu.Unlock()
+
+	err := rdb.Save(s.cfg.RDBPath, snapshotRecords(s.db))
+	s.finishSnapshot(err)
+	if err != nil {
 		return resp.Err("ERR snapshot failed: " + err.Error()), nil
 	}
 	return resp.OK, nil
+}
+
+// cmdBGSave captures a consistent copy under the DB lock, then writes it without
+// holding that lock so normal commands can continue during disk I/O.
+func cmdBGSave(s *Server, a []string) (resp.Value, [][]string) {
+	if s.cfg.RDBPath == "" {
+		return resp.Err("ERR RDB snapshots are not configured (use -rdb)"), nil
+	}
+	s.snapshotMu.Lock()
+	if s.snapshotInProgress {
+		s.snapshotMu.Unlock()
+		return resp.Err("ERR background save already in progress"), nil
+	}
+	s.snapshotInProgress = true
+	s.lastSaveStatus = "in-progress"
+	records := snapshotRecords(s.db)
+	s.snapshotWG.Add(1)
+	s.snapshotMu.Unlock()
+
+	go func() {
+		defer s.snapshotWG.Done()
+		err := rdb.Save(s.cfg.RDBPath, records)
+		s.finishSnapshot(err)
+		if err != nil {
+			slog.Error("background snapshot failed", "path", s.cfg.RDBPath, "err", err)
+		} else {
+			slog.Info("background snapshot completed", "path", s.cfg.RDBPath, "keys", len(records))
+		}
+	}()
+	return resp.SimpleString("Background saving started"), nil
+}
+
+func (s *Server) finishSnapshot(err error) {
+	s.snapshotMu.Lock()
+	defer s.snapshotMu.Unlock()
+	s.snapshotInProgress = false
+	if err != nil {
+		s.lastSaveStatus = "err"
+		return
+	}
+	s.lastSaveStatus = "ok"
+	s.lastSaveTime = time.Now().Unix()
+}
+
+func (s *Server) isSnapshotInProgress() bool {
+	s.snapshotMu.Lock()
+	defer s.snapshotMu.Unlock()
+	return s.snapshotInProgress
 }
 
 func snapshotRecords(db *store.Store) []rdb.Record {
