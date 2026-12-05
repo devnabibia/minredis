@@ -55,7 +55,7 @@ redis-cli -h 127.0.0.1 -p 6380 PING
 |---|---|---|
 | `-addr` | `127.0.0.1:6380` | TCP listen address |
 | `-aof` | disabled | Append-only persistence file |
-| `-rdb` | disabled | Snapshot file loaded at startup and written by `SAVE` |
+| `-rdb` | disabled | Snapshot file loaded at startup and written by `SAVE` or `BGSAVE` |
 | `-fsync` | `everysec` | AOF durability: `always`, `everysec`, or `no` |
 | `-tls-cert` / `-tls-key` | disabled | PEM certificate chain and matching private key |
 | `-aclfile` | disabled | JSON file defining named users and command allowlists |
@@ -74,7 +74,7 @@ Set `MINREDIS_PASSWORD` on the server to require shared-password `AUTH`. For nam
 
 Connect with `go run ./cmd/cli -user reader -password replace-this`. The CLI also reads `MINREDIS_PASSWORD` for the default user. A user with `"*"` may run every command. ACL users are loaded at startup; restart the server after changing the file. The legacy shared password remains supported as the `default` user. Without either authentication option, authentication is disabled for local development.
 
-With `-rdb dump.rdb`, minredis loads the last snapshot at startup; the `SAVE` command writes a consistent point-in-time snapshot through a temporary file and atomic rename. Expiration timestamps are preserved. AOF replay runs after snapshot loading, so the AOF can continue to record writes between snapshots. With AOF enabled, successful writes are replayed at startup. The server truncates an incomplete final command after a crash. `everysec` is the default balance between throughput and durability; `always` is slower but syncs before acknowledging each write.
+With `-rdb dump.rdb`, minredis loads the last snapshot at startup. `SAVE` writes a consistent point-in-time snapshot synchronously. `BGSAVE` copies the keyspace while holding the database lock, then writes that immutable copy in the background so ordinary commands can continue during disk I/O. Only one snapshot operation can run at a time; `INFO` reports `rdb_bgsave_in_progress`, `rdb_last_save_time` and `rdb_last_bgsave_status`. The server waits for a background snapshot to finish during graceful shutdown. Snapshot files are written through a temporary file and atomic rename. Expiration timestamps are preserved. AOF replay runs after snapshot loading, so the AOF can continue to record writes between snapshots. With AOF enabled, successful writes are replayed at startup. The server truncates an incomplete final command after a crash. `everysec` is the default balance between throughput and durability; `always` is slower but syncs before acknowledging each write.
 
 ## Docker
 
@@ -99,7 +99,7 @@ The container listens on `0.0.0.0:6380` so Docker port forwarding works. Add a p
 | Sets | `SADD`, `SREM`, `SMEMBERS`, `SISMEMBER`, `SCARD` |
 | Transactions | `MULTI`, `EXEC`, `DISCARD` |
 | Pub/Sub | `SUBSCRIBE`, `UNSUBSCRIBE`, `PUBLISH` |
-| Server | `PING`, `ECHO`, `INFO`, `SAVE`, `BGREWRITEAOF`, `COMMAND`, `QUIT` |
+| Server | `PING`, `ECHO`, `INFO`, `SAVE`, `BGSAVE`, `BGREWRITEAOF`, `COMMAND`, `QUIT` |
 
 ## Development
 
@@ -127,11 +127,11 @@ internal/server         TCP connections, commands, Pub/Sub and lifecycle
 
 ## Current limitations
 
-This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite and `SAVE` are synchronous; and features such as `WATCH`, Lua, sorted sets, streams, replication, key-pattern ACLs and runtime ACL administration are not implemented.
+This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite and `SAVE` are synchronous; `BGSAVE` writes asynchronously after taking a consistent in-memory copy; and features such as `WATCH`, Lua, sorted sets, streams, replication, key-pattern ACLs and runtime ACL administration are not implemented.
 
 ## Roadmap
 
 - Add `SCAN` and keyspace iteration
 - Add key-pattern ACLs and runtime ACL administration
-- Add background snapshots and replication
+- Add key-pattern ACLs and runtime ACL administration\n- Add replication
 - Benchmark and evaluate sharded locking
