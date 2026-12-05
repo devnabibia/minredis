@@ -18,7 +18,7 @@ import (
 // replicaPeer is a primary-side connection with a bounded write queue.
 type replicationRecord struct {
 	offset int64
-	args []string
+	args   []string
 }
 
 type replicaPeer struct {
