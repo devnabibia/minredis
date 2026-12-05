@@ -192,7 +192,7 @@ func cmdInfo(s *Server, a []string) (resp.Value, [][]string) {
 	if s.aof != nil {
 		fmt.Fprintf(&b, "aof_current_size:%d\r\n", s.aof.Size())
 	}
-	fmt.Fprintf(&b, "\r\n# Replication\r\nrole:%s\r\nconnected_replicas:%d\r\n", s.replicationStatus(), s.replicaCount())
+	fmt.Fprintf(&b, "\r\n# Replication\r\nrole:%s\r\nmaster_link_status:%s\r\nconnected_replicas:%d\r\n", s.replicationStatus(), s.replicationLinkStatus(), s.replicaCount())
 	fmt.Fprintf(&b, "\r\n# Keyspace\r\nkeys:%d\r\nexpires:%d\r\n", s.db.Len(), s.db.Expires())
 	return bulk(b.String()), nil
 }
