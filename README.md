@@ -99,7 +99,7 @@ The container listens on `0.0.0.0:6380` so Docker port forwarding works. Add a p
 | Sets | `SADD`, `SREM`, `SMEMBERS`, `SISMEMBER`, `SCARD` |
 | Transactions | `MULTI`, `EXEC`, `DISCARD` |
 | Pub/Sub | `SUBSCRIBE`, `UNSUBSCRIBE`, `PUBLISH` |
-| Server | `PING`, `ECHO`, `INFO`, `SAVE`, `BGSAVE`, `BGREWRITEAOF`, `COMMAND`, `QUIT` |
+| Server | `PING`, `ECHO`, `INFO`, `SAVE`, `BGSAVE`, `BGREWRITEAOF`, `COMMAND`, `ACL`, `QUIT` |
 
 ## Development
 
