@@ -16,49 +16,88 @@ import (
 )
 
 // replicaPeer is a primary-side connection with a bounded write queue.
+type replicationRecord struct {
+	offset int64
+	args   []string
+}
+
 type replicaPeer struct {
 	conn  *conn
-	queue chan [][]string
+	queue chan []replicationRecord
 }
 
-func (s *Server) registerReplica(c *conn) {
-	// Keep the DB lock until the peer is registered. Every subsequent write
-	// takes this lock before publishing, so no write can fall between the
-	// initial snapshot and the live command stream.
+func (s *Server) registerReplica(c *conn, requestedID string, requestedOffset int64) {
 	s.db.Lock()
 	s.replicationMu.Lock()
-	records := snapshotRecords(s.db)
-	peer := &replicaPeer{conn: c, queue: make(chan [][]string, 1024)}
+	currentOffset := s.replicationOffset
+	partial := requestedID == s.replicationID && requestedOffset >= 0 && requestedOffset <= currentOffset
+	var backlog []replicationRecord
+	if partial {
+		oldest := currentOffset + 1
+		if len(s.replicationBacklog) > 0 {
+			oldest = s.replicationBacklog[0].offset
+		}
+		partial = requestedOffset >= oldest-1
+	}
+	if partial {
+		for _, entry := range s.replicationBacklog {
+			if entry.offset > requestedOffset {
+				backlog = append(backlog, cloneReplicationRecord(entry))
+			}
+		}
+	}
+	peer := &replicaPeer{conn: c, queue: make(chan []replicationRecord, 4096)}
 	s.replicas[peer] = struct{}{}
+	var records []rdb.Record
+	if !partial {
+		records = snapshotRecords(s.db)
+	}
 	s.replicationMu.Unlock()
 	s.db.Unlock()
-
-	go s.streamReplica(peer, records)
+	go s.streamReplica(peer, records, partial, backlog, currentOffset)
 }
 
-func (s *Server) streamReplica(peer *replicaPeer, records []rdb.Record) {
+func cloneReplicationRecord(entry replicationRecord) replicationRecord {
+	return replicationRecord{offset: entry.offset, args: append([]string(nil), entry.args...)}
+}
+
+func (s *Server) streamReplica(peer *replicaPeer, records []rdb.Record, partial bool, backlog []replicationRecord, snapshotOffset int64) {
 	defer func() {
 		s.replicationMu.Lock()
 		delete(s.replicas, peer)
 		s.replicationMu.Unlock()
 		peer.conn.nc.Close()
 	}()
-	if err := peer.conn.push(resp.SimpleString("FULLRESYNC")); err != nil {
-		return
-	}
-	if err := peer.conn.push(resp.Strings([]string{"FLUSHALL"})); err != nil {
-		return
-	}
-	for _, record := range records {
-		for _, command := range recordCommands(record) {
-			if err := peer.conn.push(resp.Strings(command)); err != nil {
+	if partial {
+		if err := peer.conn.push(resp.SimpleString("CONTINUE")); err != nil {
+			return
+		}
+		for _, entry := range backlog {
+			if err := peer.conn.push(resp.Strings(entry.args)); err != nil {
 				return
 			}
 		}
+	} else {
+		if err := peer.conn.push(resp.SimpleString("FULLRESYNC")); err != nil {
+			return
+		}
+		if err := peer.conn.push(resp.Strings([]string{"FLUSHALL"})); err != nil {
+			return
+		}
+		for _, record := range records {
+			for _, command := range recordCommands(record) {
+				if err := peer.conn.push(resp.Strings(command)); err != nil {
+					return
+				}
+			}
+		}
+		if err := peer.conn.push(resp.Strings([]string{"REPLSTATE", s.replicationID, strconv.FormatInt(snapshotOffset, 10)})); err != nil {
+			return
+		}
 	}
 	for batch := range peer.queue {
-		for _, command := range batch {
-			if err := peer.conn.push(resp.Strings(command)); err != nil {
+		for _, entry := range batch {
+			if err := peer.conn.push(resp.Strings(entry.args)); err != nil {
 				return
 			}
 		}
@@ -116,13 +155,24 @@ func (s *Server) publishReplication(commands [][]string) {
 	}
 	s.replicationMu.Lock()
 	defer s.replicationMu.Unlock()
+	batch := make([]replicationRecord, 0, len(commands))
+	for _, command := range commands {
+		s.replicationOffset++
+		entry := replicationRecord{offset: s.replicationOffset, args: append([]string(nil), command...)}
+		batch = append(batch, entry)
+		s.replicationBacklog = append(s.replicationBacklog, entry)
+	}
+	const maxBacklogEntries = 4096
+	if len(s.replicationBacklog) > maxBacklogEntries {
+		s.replicationBacklog = append([]replicationRecord(nil), s.replicationBacklog[len(s.replicationBacklog)-maxBacklogEntries:]...)
+	}
 	for peer := range s.replicas {
-		batch := make([][]string, len(commands))
-		for i, command := range commands {
-			batch[i] = append([]string(nil), command...)
+		copyBatch := make([]replicationRecord, len(batch))
+		for i, entry := range batch {
+			copyBatch[i] = cloneReplicationRecord(entry)
 		}
 		select {
-		case peer.queue <- batch:
+		case peer.queue <- copyBatch:
 		default:
 			delete(s.replicas, peer)
 			peer.conn.nc.Close()
@@ -136,7 +186,7 @@ func (s *Server) replicaLoop(ctx context.Context) {
 			return
 		}
 		if err := s.replicateOnce(ctx); err != nil && ctx.Err() == nil {
-			slog.Warn("replication connection failed; retrying full sync", "upstream", s.cfg.ReplicaOf, "err", err)
+			slog.Warn("replication connection failed; retrying synchronization", "upstream", s.cfg.ReplicaOf, "err", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -183,7 +233,7 @@ func (s *Server) replicateOnce(ctx context.Context) error {
 			return fmt.Errorf("upstream authentication rejected: %s", reply.Str)
 		}
 	}
-	resp.Write(writer, resp.Strings([]string{"SYNC"}))
+	resp.Write(writer, resp.Strings([]string{"PSYNC", s.replicaReplID, strconv.FormatInt(s.replicaOffset, 10)}))
 	if err := writer.Flush(); err != nil {
 		return err
 	}
@@ -191,22 +241,42 @@ func (s *Server) replicateOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if reply.Kind != resp.Simple || reply.Str != "FULLRESYNC" {
-		return fmt.Errorf("upstream did not offer full sync: %s", reply.String())
+	if reply.Kind != resp.Simple || (reply.Str != "FULLRESYNC" && reply.Str != "CONTINUE") {
+		return fmt.Errorf("upstream did not accept partial or full sync: %s", reply.String())
+	}
+	fullSync := reply.Str == "FULLRESYNC"
+	if fullSync {
+		s.replicaReplID = ""
+		s.replicaOffset = 0
 	}
 	s.replicationState.Store("connected")
 	for {
 		nc.SetReadDeadline(time.Time{})
 		args, err := reader.ReadCommand()
 		if err != nil {
-			s.replicationState.Store("disconnected")
 			return err
 		}
 		if len(args) == 0 {
 			continue
 		}
+		if strings.EqualFold(args[0], "REPLSTATE") {
+			if len(args) != 3 || !fullSync {
+				return fmt.Errorf("invalid replication state marker")
+			}
+			offset, parseErr := strconv.ParseInt(args[2], 10, 64)
+			if parseErr != nil || offset < 0 {
+				return fmt.Errorf("invalid replication offset")
+			}
+			s.replicaReplID = args[1]
+			s.replicaOffset = offset
+			fullSync = false
+			continue
+		}
 		if err := s.applyReplicated(args); err != nil {
 			return err
+		}
+		if !fullSync {
+			s.replicaOffset++
 		}
 	}
 }

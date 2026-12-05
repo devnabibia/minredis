@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -143,20 +144,25 @@ func (c *conn) handle(args []string) (quit bool) {
 	}
 
 	switch name {
-	case "SYNC":
-		if len(args) != 1 {
+	case "PSYNC":
+		if len(args) != 3 {
 			c.send(wrongArgs(name))
 			return false
 		}
 		if c.inMulti {
-			c.fail(resp.Err("ERR SYNC is not allowed inside MULTI"))
+			c.fail(resp.Err("ERR PSYNC is not allowed inside MULTI"))
 			return false
 		}
 		if s.authEnabled && !s.isACLAdmin(c.username) {
 			c.fail(resp.Err("NOPERM replication requires an authenticated administrator"))
 			return false
 		}
-		s.registerReplica(c)
+		offset, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil || offset < -1 {
+			c.send(resp.Err("ERR invalid replication offset"))
+			return false
+		}
+		s.registerReplica(c, args[1], offset)
 		return false
 	case "ACL":
 		c.handleACL(args)

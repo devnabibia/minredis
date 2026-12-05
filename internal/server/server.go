@@ -3,8 +3,10 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,21 +40,26 @@ type Config struct {
 }
 
 type Server struct {
-	cfg              Config
-	passwordHash     [32]byte
-	replicaPassword  string
-	replicationMu    sync.Mutex
-	replicas         map[*replicaPeer]struct{}
-	replicationState atomic.Value
-	replicationWG    sync.WaitGroup
-	authEnabled      bool
-	aclMu            sync.RWMutex
-	users            map[string]aclUser
-	db               *store.Store
-	aof              *aof.Log
-	hub              *hub
-	ln               net.Listener
-	start            time.Time
+	cfg                Config
+	passwordHash       [32]byte
+	replicaPassword    string
+	replicationMu      sync.Mutex
+	replicationID      string
+	replicationOffset  int64
+	replicaReplID      string
+	replicaOffset      int64
+	replicationBacklog []replicationRecord
+	replicas           map[*replicaPeer]struct{}
+	replicationState   atomic.Value
+	replicationWG      sync.WaitGroup
+	authEnabled        bool
+	aclMu              sync.RWMutex
+	users              map[string]aclUser
+	db                 *store.Store
+	aof                *aof.Log
+	hub                *hub
+	ln                 net.Listener
+	start              time.Time
 
 	mu    sync.Mutex
 	conns map[*conn]struct{}
@@ -131,6 +138,11 @@ func New(cfg Config) (*Server, error) {
 		start:           time.Now(),
 	}
 	s.replicationState.Store("disconnected")
+	var replID [20]byte
+	if _, err := rand.Read(replID[:]); err != nil {
+		return nil, fmt.Errorf("generate replication ID: %w", err)
+	}
+	s.replicationID = hex.EncodeToString(replID[:])
 	if cfg.RDBPath != "" {
 		records, err := rdb.Load(cfg.RDBPath)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
