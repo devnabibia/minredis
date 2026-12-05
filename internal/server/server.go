@@ -24,17 +24,17 @@ import (
 )
 
 type Config struct {
-	Addr        string
-	Password    string // optional shared password; prefer MINREDIS_PASSWORD environment variable
-	ACLFile     string // optional JSON file defining named users and command allowlists
-	AOFPath     string // empty disables append-only persistence
-	RDBPath     string // empty disables snapshots
+	Addr            string
+	Password        string // optional shared password; prefer MINREDIS_PASSWORD environment variable
+	ACLFile         string // optional JSON file defining named users and command allowlists
+	AOFPath         string // empty disables append-only persistence
+	RDBPath         string // empty disables snapshots
 	ReplicaOf       string // upstream primary address; empty makes this server a primary
 	ReplicaUser     string // optional upstream ACL username
 	ReplicaPassword string // optional upstream password
-	Fsync       string // always | everysec | no
-	TLSCertFile string // optional PEM certificate chain
-	TLSKeyFile  string // optional PEM private key
+	Fsync           string // always | everysec | no
+	TLSCertFile     string // optional PEM certificate chain
+	TLSKeyFile      string // optional PEM private key
 }
 
 type Server struct {
@@ -45,14 +45,14 @@ type Server struct {
 	replicas         map[*replicaPeer]struct{}
 	replicationState atomic.Value
 	replicationWG    sync.WaitGroup
-	authEnabled  bool
-	aclMu        sync.RWMutex
-	users        map[string]aclUser
-	db           *store.Store
-	aof          *aof.Log
-	hub          *hub
-	ln           net.Listener
-	start        time.Time
+	authEnabled      bool
+	aclMu            sync.RWMutex
+	users            map[string]aclUser
+	db               *store.Store
+	aof              *aof.Log
+	hub              *hub
+	ln               net.Listener
+	start            time.Time
 
 	mu    sync.Mutex
 	conns map[*conn]struct{}
@@ -119,16 +119,16 @@ func New(cfg Config) (*Server, error) {
 	}
 	cfg.Password = "" // do not retain the plaintext password in server configuration
 	s := &Server{
-		cfg:          cfg,
-		passwordHash: passwordHash,
-		replicaPassword: replicaPassword,
-		replicas: map[*replicaPeer]struct{}{},
-		authEnabled:  authEnabled,
-		users:        users,
-		db:           store.New(func() int64 { return time.Now().UnixMilli() }),
-		hub:          newHub(),
-		conns:        map[*conn]struct{}{},
-		start:        time.Now(),
+		cfg:              cfg,
+		passwordHash:     passwordHash,
+		replicaPassword:  replicaPassword,
+		replicas:         map[*replicaPeer]struct{}{},
+		authEnabled:      authEnabled,
+		users:            users,
+		db:               store.New(func() int64 { return time.Now().UnixMilli() }),
+		hub:              newHub(),
+		conns:            map[*conn]struct{}{},
+		start:            time.Now(),
 	}
 	s.replicationState.Store("disconnected")
 	if cfg.RDBPath != "" {
