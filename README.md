@@ -14,7 +14,7 @@ A lightweight Redis-compatible in-memory database server written in Go. It speak
 - Optional TLS transport (TLS 1.2 minimum)
 - Graceful shutdown and bounded protocol input
 
-> **Security:** Passwords are stored as SHA-256 digests in memory after loading. Use TLS for network connections and keep the service on a trusted private network. ACLs currently provide named users and command allowlists; they do not provide key-pattern isolation or runtime ACL administration. Do not expose the service directly to the public internet.
+> **Security:** Passwords are stored as SHA-256 digests in memory after loading. Use TLS for network connections and keep the service on a trusted private network. ACLs provide named users, command allowlists and optional key-pattern restrictions; runtime ACL administration is not implemented. Do not expose the service directly to the public internet.
 
 ## Requirements
 
@@ -65,14 +65,14 @@ Set `MINREDIS_PASSWORD` on the server to require shared-password `AUTH`. For nam
 ```json
 {
   "users": {
-    "reader": { "password": "replace-this", "commands": ["GET", "MGET", "PING"] },
-    "app": { "password": "another-secret", "commands": ["GET", "SET", "DEL", "PING"] },
+    "reader": { "password": "replace-this", "commands": ["GET", "MGET", "PING"], "keys": ["tenant:42:*"] },
+    "app": { "password": "another-secret", "commands": ["GET", "SET", "DEL", "PING"], "keys": ["app:*"] },
     "admin": { "password": "admin-secret", "commands": ["*"] }
   }
 }
 ```
 
-Connect with `go run ./cmd/cli -user reader -password replace-this`. The CLI also reads `MINREDIS_PASSWORD` for the default user. A user with `"*"` may run every command. ACL users are loaded at startup; restart the server after changing the file. The legacy shared password remains supported as the `default` user. Without either authentication option, authentication is disabled for local development.
+Connect with `go run ./cmd/cli -user reader -password replace-this`. The CLI also reads `MINREDIS_PASSWORD` for the default user. A user with `"*"` may run every command. The optional `keys` array restricts key arguments using `*` and `?` glob patterns; a user may access only keys matching at least one pattern. Keyspace-wide commands such as `KEYS`, `SCAN`, `DBSIZE`, `INFO`, `FLUSHALL`, `SAVE`, `BGSAVE` and `BGREWRITEAOF` require the explicit `"*"` key pattern. Omitting `keys` preserves unrestricted key access for compatibility. ACL users are loaded at startup; restart the server after changing the file. The legacy shared password remains supported as the `default` user. Without either authentication option, authentication is disabled for local development.
 
 With `-rdb dump.rdb`, minredis loads the last snapshot at startup. `SAVE` writes a consistent point-in-time snapshot synchronously. `BGSAVE` copies the keyspace while holding the database lock, then writes that immutable copy in the background so ordinary commands can continue during disk I/O. Only one snapshot operation can run at a time; `INFO` reports `rdb_bgsave_in_progress`, `rdb_last_save_time` and `rdb_last_bgsave_status`. The server waits for a background snapshot to finish during graceful shutdown. Snapshot files are written through a temporary file and atomic rename. Expiration timestamps are preserved. AOF replay runs after snapshot loading, so the AOF can continue to record writes between snapshots. With AOF enabled, successful writes are replayed at startup. The server truncates an incomplete final command after a crash. `everysec` is the default balance between throughput and durability; `always` is slower but syncs before acknowledging each write.
 
@@ -127,11 +127,11 @@ internal/server         TCP connections, commands, Pub/Sub and lifecycle
 
 ## Current limitations
 
-This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite and `SAVE` are synchronous; `BGSAVE` writes asynchronously after taking a consistent in-memory copy; and features such as `WATCH`, Lua, sorted sets, streams, replication, key-pattern ACLs and runtime ACL administration are not implemented.
+This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite and `SAVE` are synchronous; `BGSAVE` writes asynchronously after taking a consistent in-memory copy; and features such as `WATCH`, Lua, sorted sets, streams, replication, runtime ACL administration is not implemented.
 
 ## Roadmap
 
 - Add `SCAN` and keyspace iteration
-- Add key-pattern ACLs and runtime ACL administration
+- Add runtime ACL administration
 - Add key-pattern ACLs and runtime ACL administration\n- Add replication
 - Benchmark and evaluate sharded locking
