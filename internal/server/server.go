@@ -52,6 +52,10 @@ type Server struct {
 	replicas           map[*replicaPeer]struct{}
 	replicationState   atomic.Value
 	replicationWG      sync.WaitGroup
+	roleMu             sync.RWMutex
+	isReplica          bool
+	replicaCancel      context.CancelFunc
+	replicaDone        chan struct{}
 	authEnabled        bool
 	aclMu              sync.RWMutex
 	users              map[string]aclUser
@@ -130,6 +134,7 @@ func New(cfg Config) (*Server, error) {
 		passwordHash:    passwordHash,
 		replicaPassword: replicaPassword,
 		replicas:        map[*replicaPeer]struct{}{},
+		isReplica:       cfg.ReplicaOf != "",
 		authEnabled:     authEnabled,
 		users:           users,
 		db:              store.New(func() int64 { return time.Now().UnixMilli() }),
@@ -252,11 +257,17 @@ func (s *Server) Serve(ctx context.Context) error {
 			return err
 		}
 	}
-	if s.cfg.ReplicaOf != "" {
+	if s.isReplica {
+		replicaCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		s.roleMu.Lock()
+		s.replicaCancel, s.replicaDone = cancel, done
+		s.roleMu.Unlock()
 		s.replicationWG.Add(1)
 		go func() {
 			defer s.replicationWG.Done()
-			s.replicaLoop(ctx)
+			defer close(done)
+			s.replicaLoop(replicaCtx)
 		}()
 	}
 	sweepDone := make(chan struct{})
