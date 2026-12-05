@@ -152,6 +152,10 @@ func (c *conn) handle(args []string) (quit bool) {
 			c.fail(resp.Err("ERR SYNC is not allowed inside MULTI"))
 			return false
 		}
+		if s.authEnabled && !s.isACLAdmin(c.username) {
+			c.fail(resp.Err("NOPERM replication requires an authenticated administrator"))
+			return false
+		}
 		s.registerReplica(c)
 		return false
 	case "ACL":
