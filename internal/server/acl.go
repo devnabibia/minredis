@@ -100,6 +100,9 @@ func parseACLUser(name string, definition aclUserDefinition) (aclUser, error) {
 	}
 	var digest [32]byte
 	if definition.PasswordHash != "" {
+		if !strings.HasPrefix(definition.PasswordHash, "sha256:") {
+			return aclUser{}, fmt.Errorf("ACL user %q has an unsupported password_hash format", name)
+		}
 		value := strings.TrimPrefix(definition.PasswordHash, "sha256:")
 		decoded, err := hex.DecodeString(value)
 		if err != nil || len(decoded) != len(digest) {
