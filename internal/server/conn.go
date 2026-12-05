@@ -144,6 +144,25 @@ func (c *conn) handle(args []string) (quit bool) {
 	}
 
 	switch name {
+	case "REPLICAOF":
+		if len(args) != 3 || !strings.EqualFold(args[1], "NO") || !strings.EqualFold(args[2], "ONE") {
+			c.send(resp.Err("ERR only REPLICAOF NO ONE is supported"))
+			return false
+		}
+		if c.inMulti {
+			c.fail(resp.Err("ERR REPLICAOF is not allowed inside MULTI"))
+			return false
+		}
+		if s.authEnabled && !s.isACLAdmin(c.username) {
+			c.fail(resp.Err("NOPERM replica promotion requires an authenticated administrator"))
+			return false
+		}
+		if err := s.promoteReplica(); err != nil {
+			c.send(resp.Err("ERR " + err.Error()))
+			return false
+		}
+		c.send(resp.OK)
+		return false
 	case "PSYNC":
 		if len(args) != 3 {
 			c.send(wrongArgs(name))
@@ -267,7 +286,7 @@ func (c *conn) handle(args []string) (quit bool) {
 		return false
 	}
 
-	if s.cfg.ReplicaOf != "" && cmd.write {
+	if s.isReplicaRole() && cmd.write {
 		c.fail(resp.Err("READONLY replica instances reject writes"))
 		return false
 	}
