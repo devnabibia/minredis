@@ -22,8 +22,7 @@ func TestRuntimeACLAdministrationPersistsHashedCredentials(t *testing.T) {
 	admin.want("[\"admin\"]", "ACL", "USERS")
 	admin.want("+OK", "ACL", "SETUSER", "app", ">app-secret", "+GET", "+SET", "~app:*")
 	admin.want("[\"admin\", \"app\"]", "ACL", "USERS")
-	admin.want("+1", "ACL", "GETUSER", "app") // RESP array is checked below as a typed value.
-	if got := admin.do("ACL", "GETUSER", "app"); got.Kind != '\u002a' {
+	if got := admin.do("ACL", "GETUSER", "app"); got.Kind != '*' {
 		// The preceding assertion intentionally consumes one response; this is
 		// unreachable for valid ACL output and keeps malformed replies obvious.
 		t.Fatalf("unexpected ACL GETUSER reply: %s", got.String())
