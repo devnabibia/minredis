@@ -169,15 +169,6 @@ func (s *Server) aclSetUser(name string, rules []string) resp.Value {
 			}
 			user.passwordHash = passwordDigest(password)
 			passwordChanged = true
-		case rule == "resetpass":
-			user.passwordHash = [32]byte{}
-			passwordChanged = true
-		case rule == "reset":
-			user.commands = map[string]struct{}{}
-			user.allCommands = false
-			user.keyPatterns = []string{}
-			user.passwordHash = [32]byte{}
-			passwordChanged = true
 		case rule == "allcommands":
 			user.allCommands = true
 			user.commands = map[string]struct{}{}
