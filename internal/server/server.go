@@ -46,6 +46,8 @@ type Server struct {
 	replicationMu    sync.Mutex
 	replicationID    string
 	replicationOffset int64
+	replicaReplID string
+	replicaOffset int64
 	replicationBacklog []replicationRecord
 	replicas         map[*replicaPeer]struct{}
 	replicationState atomic.Value
