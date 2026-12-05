@@ -43,13 +43,13 @@ type Server struct {
 	cfg              Config
 	passwordHash     [32]byte
 	replicaPassword  string
-	replicationMu    sync.Mutex
-	replicationID    string
-	replicationOffset int64
-	replicaReplID string
-	replicaOffset int64
-	replicationBacklog []replicationRecord
-	replicas         map[*replicaPeer]struct{}
+	replicationMu       sync.Mutex
+	replicationID       string
+	replicationOffset   int64
+	replicaReplID       string
+	replicaOffset       int64
+	replicationBacklog  []replicationRecord
+	replicas            map[*replicaPeer]struct{}
 	replicationState atomic.Value
 	replicationWG    sync.WaitGroup
 	authEnabled      bool
