@@ -48,7 +48,8 @@ type Server struct {
 	replicationOffset  int64
 	replicaReplID      string
 	replicaOffset      int64
-	replicationBacklog []replicationRecord
+	replicationBacklog      []replicationRecord
+	replicationBacklogBytes int64
 	replicas           map[*replicaPeer]struct{}
 	replicationState   atomic.Value
 	replicationWG      sync.WaitGroup

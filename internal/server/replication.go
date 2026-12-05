@@ -21,6 +21,22 @@ type replicationRecord struct {
 	args   []string
 }
 
+const (
+	maxReplicationBacklogEntries = 4096
+	maxReplicationBacklogBytes   = int64(4 << 20)
+)
+
+// replicationRecordSize estimates retained RESP payload bytes, including a
+// conservative per-argument framing allowance. It is a memory bound, not an
+// exact measurement of Go heap allocation.
+func replicationRecordSize(entry replicationRecord) int64 {
+	size := int64(32)
+	for _, arg := range entry.args {
+		size += int64(len(arg)) + 32
+	}
+	return size
+}
+
 type replicaPeer struct {
 	conn  *conn
 	queue chan []replicationRecord
@@ -161,10 +177,12 @@ func (s *Server) publishReplication(commands [][]string) {
 		entry := replicationRecord{offset: s.replicationOffset, args: append([]string(nil), command...)}
 		batch = append(batch, entry)
 		s.replicationBacklog = append(s.replicationBacklog, entry)
+		s.replicationBacklogBytes += replicationRecordSize(entry)
 	}
-	const maxBacklogEntries = 4096
-	if len(s.replicationBacklog) > maxBacklogEntries {
-		s.replicationBacklog = append([]replicationRecord(nil), s.replicationBacklog[len(s.replicationBacklog)-maxBacklogEntries:]...)
+	for len(s.replicationBacklog) > maxReplicationBacklogEntries || s.replicationBacklogBytes > maxReplicationBacklogBytes {
+		oldest := s.replicationBacklog[0]
+		s.replicationBacklogBytes -= replicationRecordSize(oldest)
+		s.replicationBacklog = s.replicationBacklog[1:]
 	}
 	for peer := range s.replicas {
 		copyBatch := make([]replicationRecord, len(batch))
