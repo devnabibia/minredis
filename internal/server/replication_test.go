@@ -120,3 +120,27 @@ func TestPrimarySupportsPartialResynchronization(t *testing.T) {
 		t.Fatalf("expected missed write from backlog, got %v, %v", args, err)
 	}
 }
+
+
+func TestReplicationBacklogIsBoundedByBytes(t *testing.T) {
+	s, err := New(Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := strings.Repeat("x", 1<<20)
+	for i := 0; i < 5; i++ {
+		s.publishReplication([][]string{{"SET", "large", value}})
+	}
+	if s.replicationBacklogBytes > maxReplicationBacklogBytes {
+		t.Fatalf("backlog retained %d bytes, limit is %d", s.replicationBacklogBytes, maxReplicationBacklogBytes)
+	}
+	if len(s.replicationBacklog) != 4 || s.replicationBacklog[0].offset != 2 {
+		t.Fatalf("expected oldest 1 MiB record to be trimmed, backlog=%d first offset=%d", len(s.replicationBacklog), s.replicationBacklog[0].offset)
+	}
+
+	// A single oversized command cannot remain eligible for partial sync.
+	s.publishReplication([][]string{{"SET", "oversized", strings.Repeat("y", 5<<20)}})
+	if len(s.replicationBacklog) != 0 || s.replicationBacklogBytes != 0 {
+		t.Fatalf("oversized record should evict itself from the backlog: entries=%d bytes=%d", len(s.replicationBacklog), s.replicationBacklogBytes)
+	}
+}
