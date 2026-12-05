@@ -55,7 +55,7 @@ func BenchmarkCommandScan10K(b *testing.B) {
 	}
 	s.db.Lock()
 	for i := 0; i < 10000; i++ {
-		_, _ = s.run(commands["SET"], []string{"SET", fmt.Sprintf("bench:%08d", i), "v"})
+		_ = s.run(commands["SET"], []string{"SET", fmt.Sprintf("bench:%08d", i), "v"})
 	}
 	s.db.Unlock()
 	args := []string{"SCAN", "0", "MATCH", "bench:0000*", "COUNT", "100"}
@@ -63,7 +63,7 @@ func BenchmarkCommandScan10K(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		s.db.Lock()
-		_, _ = s.run(commands["SCAN"], args)
+		_ = s.run(commands["SCAN"], args)
 		s.db.Unlock()
 	}
 }
@@ -75,7 +75,7 @@ func BenchmarkSnapshotRecords10K(b *testing.B) {
 	}
 	s.db.Lock()
 	for i := 0; i < 10000; i++ {
-		_, _ = s.run(commands["SET"], []string{"SET", fmt.Sprintf("bench:%08d", i), "benchmark-value"})
+		_ = s.run(commands["SET"], []string{"SET", fmt.Sprintf("bench:%08d", i), "benchmark-value"})
 	}
 	s.db.Unlock()
 	b.ReportAllocs()
