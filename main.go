@@ -19,6 +19,8 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:6380", "listen address")
 	aofPath := flag.String("aof", "", "append-only file for persistence")
 	rdbPath := flag.String("rdb", "", "snapshot file for SAVE and startup restore")
+	replicaOf := flag.String("replicaof", "", "upstream primary address for read-only replica mode")
+	replicaUser := flag.String("replica-user", "", "upstream ACL username (optional)")
 	fsync := flag.String("fsync", "everysec", "AOF fsync policy: always | everysec | no")
 	tlsCert := flag.String("tls-cert", "", "TLS certificate PEM file")
 	tlsKey := flag.String("tls-key", "", "TLS private key PEM file")
@@ -26,7 +28,7 @@ func main() {
 	aclFile := flag.String("aclfile", "", "JSON file containing named ACL users and command allowlists")
 	flag.Parse()
 
-	srv, err := server.New(server.Config{Addr: *addr, AOFPath: *aofPath, RDBPath: *rdbPath, Fsync: *fsync, Password: password, ACLFile: *aclFile, TLSCertFile: *tlsCert, TLSKeyFile: *tlsKey})
+	srv, err := server.New(server.Config{Addr: *addr, AOFPath: *aofPath, RDBPath: *rdbPath, ReplicaOf: *replicaOf, ReplicaUser: *replicaUser, ReplicaPassword: password, Fsync: *fsync, Password: password, ACLFile: *aclFile, TLSCertFile: *tlsCert, TLSKeyFile: *tlsKey})
 	if err != nil {
 		slog.Error("startup failed", "err", err)
 		os.Exit(1)
