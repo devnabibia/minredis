@@ -22,7 +22,7 @@ type replicationRecord struct {
 }
 
 type replicaPeer struct {
-	conn *conn
+	conn  *conn
 	queue chan []replicationRecord
 }
 
