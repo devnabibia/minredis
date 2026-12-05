@@ -190,16 +190,19 @@ func (s *Server) replay(args []string) error {
 // replay). Successful write commands are appended to the AOF before the reply is released.
 func (s *Server) run(cmd *command, args []string) resp.Value {
 	reply, logs := cmd.fn(s, args)
-	if cmd.write && s.aof != nil && reply.Kind != resp.Error {
+	if cmd.write && reply.Kind != resp.Error {
 		if logs == nil {
 			logs = [][]string{args}
 		}
-		for _, l := range logs {
-			if err := s.aof.Append(l); err != nil {
-				slog.Error("aof append failed", "err", err)
-				return resp.Err("MISCONF failed to persist write: " + err.Error())
+		if s.aof != nil {
+			for _, l := range logs {
+				if err := s.aof.Append(l); err != nil {
+					slog.Error("aof append failed", "err", err)
+					return resp.Err("MISCONF failed to persist write: " + err.Error())
+				}
 			}
 		}
+		s.publishReplication(logs)
 	}
 	return reply
 }
