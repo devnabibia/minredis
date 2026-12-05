@@ -143,6 +143,17 @@ func (c *conn) handle(args []string) (quit bool) {
 	}
 
 	switch name {
+	case "SYNC":
+		if len(args) != 1 {
+			c.send(wrongArgs(name))
+			return false
+		}
+		if c.inMulti {
+			c.fail(resp.Err("ERR SYNC is not allowed inside MULTI"))
+			return false
+		}
+		s.registerReplica(c)
+		return false
 	case "ACL":
 		c.handleACL(args)
 		return false
@@ -246,6 +257,10 @@ func (c *conn) handle(args []string) (quit bool) {
 		return false
 	}
 
+	if s.cfg.ReplicaOf != "" && cmd.write {
+		c.fail(resp.Err("READONLY replica instances reject writes"))
+		return false
+	}
 	if c.inMulti {
 		c.queue = append(c.queue, queued{cmd, args})
 		c.send(resp.SimpleString("QUEUED"))
