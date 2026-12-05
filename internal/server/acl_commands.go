@@ -226,9 +226,6 @@ func (s *Server) aclSetUser(name string, rules []string) resp.Value {
 	if !exists && user.passwordHash == ([32]byte{}) {
 		return resp.Err("ERR new ACL user must be created with >password")
 	}
-	if len(user.keyPatterns) == 0 {
-		user.keyPatterns = []string{"*"}
-	}
 	updated[name] = user
 	if !hasACLAdmin(updated) {
 		return resp.Err("ERR at least one ACL administrator must remain")
