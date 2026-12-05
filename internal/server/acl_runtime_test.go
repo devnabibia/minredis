@@ -17,7 +17,7 @@ func TestRuntimeACLAdministrationPersistsHashedCredentials(t *testing.T) {
 	defer stop()
 
 	admin := dial(t, s.Addr())
-	admin.want("\"admin\"", "AUTH", "admin", "admin-secret")
+	admin.want("+OK", "AUTH", "admin", "admin-secret")
 	admin.want("\"admin\"", "ACL", "WHOAMI")
 	admin.want("[\"admin\"]", "ACL", "USERS")
 	admin.want("+OK", "ACL", "SETUSER", "app", ">app-secret", "+GET", "+SET", "~app:*")
