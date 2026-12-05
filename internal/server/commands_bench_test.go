@@ -40,7 +40,7 @@ func BenchmarkCommandGet(b *testing.B) {
 		s.db.Lock()
 		reply := s.run(commands["GET"], args)
 		s.db.Unlock()
-		if reply.Kind != resp.BulkStringKind {
+		if reply.Kind != resp.Bulk {
 			// The response kind is checked in command tests; keep the benchmark
 			// focused on the execution path without adding work per iteration.
 			_ = reply
