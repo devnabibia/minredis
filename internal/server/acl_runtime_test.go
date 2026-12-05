@@ -23,8 +23,6 @@ func TestRuntimeACLAdministrationPersistsHashedCredentials(t *testing.T) {
 	admin.want("+OK", "ACL", "SETUSER", "app", ">app-secret", "+GET", "+SET", "~app:*")
 	admin.want("[\"admin\", \"app\"]", "ACL", "USERS")
 	if got := admin.do("ACL", "GETUSER", "app"); got.Kind != '*' {
-		// The preceding assertion intentionally consumes one response; this is
-		// unreachable for valid ACL output and keeps malformed replies obvious.
 		t.Fatalf("unexpected ACL GETUSER reply: %s", got.String())
 	}
 	admin.want("-ERR cannot remove the last ACL administrator", "ACL", "DELUSER", "admin")
