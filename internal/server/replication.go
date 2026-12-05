@@ -162,6 +162,7 @@ func (s *Server) replicateOnce(ctx context.Context) error {
 		}
 	}()
 	defer close(closed)
+	defer s.replicationState.Store("disconnected")
 	reader := resp.NewReader(nc)
 	writer := bufio.NewWriter(nc)
 	nc.SetDeadline(time.Now().Add(30 * time.Second))
