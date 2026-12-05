@@ -24,27 +24,35 @@ import (
 )
 
 type Config struct {
-	Addr        string
-	Password    string // optional shared password; prefer MINREDIS_PASSWORD environment variable
-	ACLFile     string // optional JSON file defining named users and command allowlists
-	AOFPath     string // empty disables append-only persistence
-	RDBPath     string // empty disables snapshots
-	Fsync       string // always | everysec | no
-	TLSCertFile string // optional PEM certificate chain
-	TLSKeyFile  string // optional PEM private key
+	Addr            string
+	Password        string // optional shared password; prefer MINREDIS_PASSWORD environment variable
+	ACLFile         string // optional JSON file defining named users and command allowlists
+	AOFPath         string // empty disables append-only persistence
+	RDBPath         string // empty disables snapshots
+	ReplicaOf       string // upstream primary address; empty makes this server a primary
+	ReplicaUser     string // optional upstream ACL username
+	ReplicaPassword string // optional upstream password
+	Fsync           string // always | everysec | no
+	TLSCertFile     string // optional PEM certificate chain
+	TLSKeyFile      string // optional PEM private key
 }
 
 type Server struct {
-	cfg          Config
-	passwordHash [32]byte
-	authEnabled  bool
-	aclMu        sync.RWMutex
-	users        map[string]aclUser
-	db           *store.Store
-	aof          *aof.Log
-	hub          *hub
-	ln           net.Listener
-	start        time.Time
+	cfg              Config
+	passwordHash     [32]byte
+	replicaPassword  string
+	replicationMu    sync.Mutex
+	replicas         map[*replicaPeer]struct{}
+	replicationState atomic.Value
+	replicationWG    sync.WaitGroup
+	authEnabled      bool
+	aclMu            sync.RWMutex
+	users            map[string]aclUser
+	db               *store.Store
+	aof              *aof.Log
+	hub              *hub
+	ln               net.Listener
+	start            time.Time
 
 	mu    sync.Mutex
 	conns map[*conn]struct{}
@@ -79,6 +87,10 @@ func New(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("both TLS certificate and key files must be configured")
 	}
 	passwordHash := sha256.Sum256([]byte(cfg.Password))
+	replicaPassword := cfg.ReplicaPassword
+	if replicaPassword == "" {
+		replicaPassword = cfg.Password
+	}
 	authEnabled := cfg.Password != "" || cfg.ACLFile != ""
 	users := map[string]aclUser{}
 	if cfg.Password != "" {
@@ -107,15 +119,18 @@ func New(cfg Config) (*Server, error) {
 	}
 	cfg.Password = "" // do not retain the plaintext password in server configuration
 	s := &Server{
-		cfg:          cfg,
-		passwordHash: passwordHash,
-		authEnabled:  authEnabled,
-		users:        users,
-		db:           store.New(func() int64 { return time.Now().UnixMilli() }),
-		hub:          newHub(),
-		conns:        map[*conn]struct{}{},
-		start:        time.Now(),
+		cfg:             cfg,
+		passwordHash:    passwordHash,
+		replicaPassword: replicaPassword,
+		replicas:        map[*replicaPeer]struct{}{},
+		authEnabled:     authEnabled,
+		users:           users,
+		db:              store.New(func() int64 { return time.Now().UnixMilli() }),
+		hub:             newHub(),
+		conns:           map[*conn]struct{}{},
+		start:           time.Now(),
 	}
+	s.replicationState.Store("disconnected")
 	if cfg.RDBPath != "" {
 		records, err := rdb.Load(cfg.RDBPath)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -175,16 +190,19 @@ func (s *Server) replay(args []string) error {
 // replay). Successful write commands are appended to the AOF before the reply is released.
 func (s *Server) run(cmd *command, args []string) resp.Value {
 	reply, logs := cmd.fn(s, args)
-	if cmd.write && s.aof != nil && reply.Kind != resp.Error {
+	if cmd.write && reply.Kind != resp.Error {
 		if logs == nil {
 			logs = [][]string{args}
 		}
-		for _, l := range logs {
-			if err := s.aof.Append(l); err != nil {
-				slog.Error("aof append failed", "err", err)
-				return resp.Err("MISCONF failed to persist write: " + err.Error())
+		if s.aof != nil {
+			for _, l := range logs {
+				if err := s.aof.Append(l); err != nil {
+					slog.Error("aof append failed", "err", err)
+					return resp.Err("MISCONF failed to persist write: " + err.Error())
+				}
 			}
 		}
+		s.publishReplication(logs)
 	}
 	return reply
 }
@@ -222,6 +240,13 @@ func (s *Server) Serve(ctx context.Context) error {
 			return err
 		}
 	}
+	if s.cfg.ReplicaOf != "" {
+		s.replicationWG.Add(1)
+		go func() {
+			defer s.replicationWG.Done()
+			s.replicaLoop(ctx)
+		}()
+	}
 	sweepDone := make(chan struct{})
 	go func() { defer close(sweepDone); s.sweepLoop(ctx) }()
 
@@ -258,6 +283,7 @@ func (s *Server) Serve(ctx context.Context) error {
 
 	s.wg.Wait()
 	s.snapshotWG.Wait()
+	s.replicationWG.Wait()
 	<-sweepDone
 	if s.aof != nil {
 		if err := s.aof.Close(); err != nil && acceptErr == nil {

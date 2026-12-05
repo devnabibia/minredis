@@ -12,6 +12,7 @@ A lightweight Redis-compatible in-memory database server written in Go. It speak
 - Small interactive CLI
 - Optional shared-password authentication and named ACL users with command allowlists
 - Optional TLS transport (TLS 1.2 minimum)
+- One-way primary-to-replica full synchronization and live write streaming
 - Graceful shutdown and bounded protocol input
 
 > **Security:** Passwords are stored as SHA-256 digests in memory after loading. Use TLS for network connections and keep the service on a trusted private network. ACLs provide named users, command allowlists, key-pattern restrictions and admin-only runtime user management. Runtime ACL changes are atomically saved to the configured ACL file; stored runtime credentials are SHA-256 digests, never plaintext. Do not expose the service directly to the public internet.
@@ -56,6 +57,8 @@ redis-cli -h 127.0.0.1 -p 6380 PING
 | `-addr` | `127.0.0.1:6380` | TCP listen address |
 | `-aof` | disabled | Append-only persistence file |
 | `-rdb` | disabled | Snapshot file loaded at startup and written by `SAVE` or `BGSAVE` |
+| `-replicaof` | disabled | Upstream primary address; enables read-only replica mode |
+| `-replica-user` / `-replica-password` | optional | Credentials used to authenticate to the upstream primary |
 | `-fsync` | `everysec` | AOF durability: `always`, `everysec`, or `no` |
 | `-tls-cert` / `-tls-key` | disabled | PEM certificate chain and matching private key |
 | `-aclfile` | disabled | JSON file defining named users and command allowlists |
@@ -73,6 +76,26 @@ Set `MINREDIS_PASSWORD` on the server to require shared-password `AUTH`. For nam
 ```
 
 Connect with `go run ./cmd/cli -user reader -password replace-this`. The CLI also reads `MINREDIS_PASSWORD` for the default user. A user with `"*"` may run every command. The optional `keys` array restricts key arguments using `*` and `?` glob patterns; a user may access only keys matching at least one pattern. Keyspace-wide commands such as `KEYS`, `SCAN`, `DBSIZE`, `INFO`, `FLUSHALL`, `SAVE`, `BGSAVE` and `BGREWRITEAOF` require the explicit `"*"` key pattern. Omitting `keys` preserves unrestricted key access for compatibility. ACL users are loaded at startup. An authenticated user with both all-command and unrestricted-key access is an administrator. Administrators can run `ACL USERS`, `ACL LIST`, `ACL GETUSER username`, `ACL WHOAMI`, `ACL SETUSER username rules...` and `ACL DELUSER username...`. For example, `ACL SETUSER analyst >new-secret +GET +PING ~reports:*` creates a user restricted to reading report keys; `ACL SETUSER analyst +SET` grants another command, and `ACL SETUSER analyst resetkeys ~reports:*` replaces its key patterns. Supported SETUSER rules are `>password`, `+command`, `-command`, `allcommands`, `nocommands`, `~pattern` and `resetkeys`. A newly created user needs a password rule and explicit command permissions. Runtime changes are written atomically to the ACL file with hashed credentials; keep that file private and back it up. At least one unrestricted administrator must remain. The legacy shared password remains supported as the `default` administrator. Without either authentication option, authentication is disabled for local development.
+
+### Primary and replica
+
+Start a primary (shared-password example):
+
+```sh
+MINREDIS_PASSWORD="change-this-secret" go run . -addr 127.0.0.1:6380 -aof primary.aof -rdb primary.rdb
+```
+
+Start a replica in another process:
+
+```sh
+MINREDIS_PASSWORD="change-this-secret" go run . -addr 127.0.0.1:6381 -replicaof 127.0.0.1:6380 -replica-password "change-this-secret" -aof replica.aof -rdb replica.rdb
+```
+
+For a primary using named ACL users, configure an unrestricted administrator and pass its credentials with `-replica-user` and `-replica-password`. The replication handshake is administrator-only because it transfers the entire keyspace.
+
+A replica performs a full sync on connect: it receives a consistent keyspace snapshot, then streams subsequent successful write commands. If the connection drops, it retries and performs another full sync. Replicas reject client write commands with `READONLY`; inspect `INFO` for `role` and the primary's `connected_replicas`.
+
+This first replication implementation is one-way and uses full resynchronization after disconnects; it does not yet support partial resynchronization, automatic promotion/failover, quorum, or conflict resolution. Use a trusted network and TLS termination/network controls. The upstream connection currently uses plain TCP, so do not send replication credentials across an untrusted network.
 
 With `-rdb dump.rdb`, minredis loads the last snapshot at startup. `SAVE` writes a consistent point-in-time snapshot synchronously. `BGSAVE` copies the keyspace while holding the database lock, then writes that immutable copy in the background so ordinary commands can continue during disk I/O. Only one snapshot operation can run at a time; `INFO` reports `rdb_bgsave_in_progress`, `rdb_last_save_time` and `rdb_last_bgsave_status`. The server waits for a background snapshot to finish during graceful shutdown. Snapshot files are written through a temporary file and atomic rename. Expiration timestamps are preserved. AOF replay runs after snapshot loading, so the AOF can continue to record writes between snapshots. With AOF enabled, successful writes are replayed at startup. The server truncates an incomplete final command after a crash. `everysec` is the default balance between throughput and durability; `always` is slower but syncs before acknowledging each write.
 
@@ -127,11 +150,12 @@ internal/server         TCP connections, commands, Pub/Sub and lifecycle
 
 ## Current limitations
 
-This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite and `SAVE` are synchronous; `BGSAVE` writes asynchronously after taking a consistent in-memory copy; and features such as `WATCH`, Lua, sorted sets, streams and replication are not implemented.
+This is an educational, lightweight Redis-compatible server, not a drop-in replacement for every Redis deployment. It currently uses one global keyspace lock; `KEYS` scans the keyspace; AOF rewrite and `SAVE` are synchronous; `BGSAVE` writes asynchronously after taking a consistent in-memory copy; and features such as `WATCH`, Lua, sorted sets and streams are not implemented. Replication currently requires full resynchronization after reconnects and does not provide automatic failover.
 
 ## Roadmap
 
 - Add `SCAN` and keyspace iteration (implemented)
 - Add key-pattern ACLs and runtime ACL administration (implemented)
-- Add replication
+- Add primary-to-replica synchronization (implemented; full resync only)
+- Add partial resynchronization and automatic failover
 - Benchmark and evaluate sharded locking
