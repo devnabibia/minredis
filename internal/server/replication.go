@@ -17,7 +17,7 @@ import (
 
 // replicaPeer is a primary-side connection with a bounded write queue.
 type replicaPeer struct {
-	conn *conn
+	conn  *conn
 	queue chan [][]string
 }
 
