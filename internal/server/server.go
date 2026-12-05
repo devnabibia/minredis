@@ -3,7 +3,9 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -42,6 +44,9 @@ type Server struct {
 	passwordHash     [32]byte
 	replicaPassword  string
 	replicationMu    sync.Mutex
+	replicationID    string
+	replicationOffset int64
+	replicationBacklog []replicationRecord
 	replicas         map[*replicaPeer]struct{}
 	replicationState atomic.Value
 	replicationWG    sync.WaitGroup
@@ -131,6 +136,11 @@ func New(cfg Config) (*Server, error) {
 		start:           time.Now(),
 	}
 	s.replicationState.Store("disconnected")
+	var replID [20]byte
+	if _, err := rand.Read(replID[:]); err != nil {
+		return nil, fmt.Errorf("generate replication ID: %w", err)
+	}
+	s.replicationID = hex.EncodeToString(replID[:])
 	if cfg.RDBPath != "" {
 		records, err := rdb.Load(cfg.RDBPath)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
