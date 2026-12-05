@@ -186,6 +186,9 @@ func cmdInfo(s *Server, a []string) (resp.Value, [][]string) {
 	fmt.Fprintf(&b, "# Stats\r\ntotal_connections_received:%d\r\ntotal_commands_processed:%d\r\n\r\n",
 		s.totalConns.Load(), s.totalCmds.Load())
 	fmt.Fprintf(&b, "# Persistence\r\naof_enabled:%d\r\nrdb_enabled:%d\r\n", btoi(s.aof != nil), btoi(s.cfg.RDBPath != ""))
+	s.snapshotMu.Lock()
+	fmt.Fprintf(&b, "rdb_bgsave_in_progress:%d\r\nrdb_last_save_time:%d\r\nrdb_last_bgsave_status:%s\r\n", btoi(s.snapshotInProgress), s.lastSaveTime, s.lastSaveStatus)
+	s.snapshotMu.Unlock()
 	if s.aof != nil {
 		fmt.Fprintf(&b, "aof_current_size:%d\r\n", s.aof.Size())
 	}
