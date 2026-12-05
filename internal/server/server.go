@@ -29,8 +29,8 @@ type Config struct {
 	ACLFile     string // optional JSON file defining named users and command allowlists
 	AOFPath     string // empty disables append-only persistence
 	RDBPath     string // empty disables snapshots
-	ReplicaOf   string // upstream primary address; empty makes this server a primary
-	ReplicaUser string // optional upstream ACL username
+	ReplicaOf       string // upstream primary address; empty makes this server a primary
+	ReplicaUser     string // optional upstream ACL username
 	ReplicaPassword string // optional upstream password
 	Fsync       string // always | everysec | no
 	TLSCertFile string // optional PEM certificate chain
@@ -38,13 +38,13 @@ type Config struct {
 }
 
 type Server struct {
-	cfg          Config
-	passwordHash [32]byte
-	replicaPassword string
-	replicationMu sync.Mutex
-	replicas map[*replicaPeer]struct{}
+	cfg              Config
+	passwordHash     [32]byte
+	replicaPassword  string
+	replicationMu    sync.Mutex
+	replicas         map[*replicaPeer]struct{}
 	replicationState atomic.Value
-	replicationWG sync.WaitGroup
+	replicationWG    sync.WaitGroup
 	authEnabled  bool
 	aclMu        sync.RWMutex
 	users        map[string]aclUser
