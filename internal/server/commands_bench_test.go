@@ -31,7 +31,7 @@ func BenchmarkCommandGet(b *testing.B) {
 		b.Fatal(err)
 	}
 	s.db.Lock()
-	_, _ = s.run(commands["SET"], []string{"SET", "benchmark:key", "benchmark-value"})
+	_ = s.run(commands["SET"], []string{"SET", "benchmark:key", "benchmark-value"})
 	s.db.Unlock()
 	args := []string{"GET", "benchmark:key"}
 	b.ReportAllocs()
