@@ -22,7 +22,7 @@ type aclUserDefinition struct {
 	Password     string   `json:"password,omitempty"`
 	PasswordHash string   `json:"password_hash,omitempty"`
 	Commands     []string `json:"commands"`
-	Keys         []string `json:"keys,omitempty"`
+	Keys         []string `json:"keys"`
 }
 
 type aclUser struct {
@@ -110,7 +110,7 @@ func parseACLUser(name string, definition aclUserDefinition) (aclUser, error) {
 		digest = passwordDigest(definition.Password)
 	}
 	user := aclUser{passwordHash: digest, commands: map[string]struct{}{}, keyPatterns: append([]string(nil), definition.Keys...)}
-	if len(user.keyPatterns) == 0 {
+	if user.keyPatterns == nil {
 		user.keyPatterns = []string{"*"}
 	}
 	for _, command := range definition.Commands {
@@ -123,6 +123,16 @@ func parseACLUser(name string, definition aclUserDefinition) (aclUser, error) {
 		}
 	}
 	return user, nil
+}
+
+func (s *Server) aclUser(name string) (aclUser, bool) {
+	s.aclMu.RLock()
+	defer s.aclMu.RUnlock()
+	user, ok := s.users[name]
+	if !ok {
+		return aclUser{}, false
+	}
+	return cloneACLUser(user), true
 }
 
 func (s *Server) aclSnapshot() map[string]aclUser {
