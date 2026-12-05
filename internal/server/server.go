@@ -81,7 +81,7 @@ func New(cfg Config) (*Server, error) {
 	authEnabled := cfg.Password != "" || cfg.ACLFile != ""
 	users := map[string]aclUser{}
 	if cfg.Password != "" {
-		users["default"] = aclUser{passwordHash: passwordHash, allCommands: true}
+		users["default"] = aclUser{passwordHash: passwordHash, allCommands: true, keyPatterns: []string{"*"}}
 	}
 	if cfg.ACLFile != "" {
 		data, err := os.ReadFile(cfg.ACLFile)
