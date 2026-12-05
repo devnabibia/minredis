@@ -187,7 +187,8 @@ func (s *Server) persistACL(users map[string]aclUser) error {
 			}
 			sort.Strings(commands)
 		}
-		keys := append([]string(nil), user.keyPatterns...)
+		keys := make([]string, len(user.keyPatterns))
+		copy(keys, user.keyPatterns)
 		sort.Strings(keys)
 		definitions.Users[name] = aclUserDefinition{
 			PasswordHash: "sha256:" + hex.EncodeToString(user.passwordHash[:]),
