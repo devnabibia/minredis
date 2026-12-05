@@ -60,7 +60,12 @@ func (c *conn) handleACL(args []string) {
 			commands := aclCommandList(user)
 			keys := append([]string(nil), user.keyPatterns...)
 			sort.Strings(keys)
-			lines = append(lines, fmt.Sprintf("user %s on #%s %s %s", name, strings.Join(commands, " "), strings.Join(keys, " "), ""))
+			tokens := []string{"user", name, "on"}
+			for _, key := range keys {
+				tokens = append(tokens, "~"+key)
+			}
+			tokens = append(tokens, commands...)
+			lines = append(lines, strings.Join(tokens, " "))
 		}
 		c.send(resp.Strings(lines))
 	case "GETUSER":
@@ -108,6 +113,11 @@ func (c *conn) handleACL(args []string) {
 			}
 		}
 		if deleted > 0 {
+			if !hasACLAdmin(updated) {
+				s.aclMu.Unlock()
+				c.send(resp.Err("ERR cannot remove the last ACL administrator"))
+				return
+			}
 			if err := s.persistACL(updated); err != nil {
 				s.aclMu.Unlock()
 				c.send(resp.Err("ERR could not persist ACL changes: " + err.Error()))
@@ -220,6 +230,9 @@ func (s *Server) aclSetUser(name string, rules []string) resp.Value {
 		user.keyPatterns = []string{"*"}
 	}
 	updated[name] = user
+	if !hasACLAdmin(updated) {
+		return resp.Err("ERR at least one ACL administrator must remain")
+	}
 	if err := s.persistACL(updated); err != nil {
 		return resp.Err("ERR could not persist ACL changes: " + err.Error())
 	}
@@ -227,9 +240,18 @@ func (s *Server) aclSetUser(name string, rules []string) resp.Value {
 	return resp.OK
 }
 
+func hasACLAdmin(users map[string]aclUser) bool {
+	for _, user := range users {
+		if user.allCommands && user.allowsAllKeys() {
+			return true
+		}
+	}
+	return false
+}
+
 func knownACLCommand(name string) bool {
 	switch name {
-	case "AUTH", "QUIT", "MULTI", "EXEC", "DISCARD", "SUBSCRIBE", "UNSUBSCRIBE", "PUBLISH", "ACL":
+	case "AUTH", "QUIT", "MULTI", "EXEC", "DISCARD", "SUBSCRIBE", "UNSUBSCRIBE", "PUBLISH", "ACL", "PING", "PUBSUB":
 		return true
 	default:
 		_, ok := commands[name]
