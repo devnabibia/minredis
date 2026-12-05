@@ -51,6 +51,12 @@ type Server struct {
 
 	totalConns atomic.Int64
 	totalCmds  atomic.Int64
+
+	snapshotMu         sync.Mutex
+	snapshotInProgress bool
+	lastSaveTime       int64
+	lastSaveStatus     string
+	snapshotWG         sync.WaitGroup
 }
 
 // New builds a server and, if configured, replays the append-only file.
@@ -258,6 +264,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 
 	s.wg.Wait()
+	s.snapshotWG.Wait()
 	<-sweepDone
 	if s.aof != nil {
 		if err := s.aof.Close(); err != nil && acceptErr == nil {
