@@ -229,6 +229,13 @@ func (s *Server) replicationStatus() string {
 	if s.cfg.ReplicaOf == "" {
 		return "master"
 	}
+	return "replica"
+}
+
+func (s *Server) replicationLinkStatus() string {
+	if s.cfg.ReplicaOf == "" {
+		return "none"
+	}
 	return s.replicationState.Load().(string)
 }
 
