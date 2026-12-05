@@ -34,10 +34,10 @@ func TestPrimaryReplicaFullAndLiveSync(t *testing.T) {
 	})
 	defer stopReplica()
 	reader := dial(t, replica.Addr())
-	waitForReplica(t, reader, []string{"GET", "profile:name"}, "\"Dennis\"")
+	waitForReplica(t, reader, []string{"SISMEMBER", "roles", "admin"}, ":1")
+	reader.want("\"Dennis\"", "GET", "profile:name")
 	reader.want("[\"one\", \"two\", \"three\"]", "LRANGE", "queue", "0", "-1")
 	reader.want("\"Dennis\"", "HGET", "account", "owner")
-	reader.want(":1", "SISMEMBER", "roles", "admin")
 
 	writer.want("+OK", "SET", "profile:name", "Updated")
 	waitForReplica(t, reader, []string{"GET", "profile:name"}, "\"Updated\"")
