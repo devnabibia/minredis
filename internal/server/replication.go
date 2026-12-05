@@ -229,7 +229,7 @@ func (s *Server) replicationStatus() string {
 	if s.cfg.ReplicaOf == "" {
 		return "master"
 	}
-	return s.replicationState.Load()
+	return s.replicationState.Load().(string)
 }
 
 func (s *Server) replicaCount() int {
